@@ -1,6 +1,8 @@
 <?php
 
+use App\Models\PageSection;
 use App\Services\PageContent;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 new class extends Component
@@ -10,6 +12,62 @@ new class extends Component
     public array $sections = [];
 
     public array $drafts = [];
+
+    public function rules(): array
+    {
+        $pages = PageContent::pages();
+        $page = $pages[$this->selectedPage] ?? null;
+        $rules = [
+            'selectedPage' => ['required', 'string', Rule::in(array_keys($pages))],
+            'sections' => ['required', 'array'],
+        ];
+
+        if ($page === null) {
+            return $rules;
+        }
+
+        foreach ($page['sections'] as $key => $section) {
+            $rules["sections.{$key}"] = ['required', 'array'];
+            $rules["sections.{$key}.title"] = ['required', 'string', 'max:120'];
+            $rules["sections.{$key}.description"] = ['nullable', 'string', 'max:1000'];
+            $rules["sections.{$key}.enabled"] = ['required', 'boolean'];
+
+            if (isset($section['items'])) {
+                $sectionId = PageSection::query()
+                    ->where('page_key', $this->selectedPage)
+                    ->where('section_key', $key)
+                    ->value('id') ?? 0;
+
+                $rules["sections.{$key}.items"] = ['present', 'array', 'max:30'];
+                $rules["sections.{$key}.items.*.id"] = [
+                    'nullable',
+                    'integer',
+                    Rule::exists('page_section_items', 'id')->where('page_section_id', $sectionId),
+                ];
+                $rules["sections.{$key}.items.*.title"] = ['required', 'string', 'max:120'];
+                $rules["sections.{$key}.items.*.description"] = ['nullable', 'string', 'max:1000'];
+
+                if (in_array($key, ['hero_stats', 'statistics'], true)) {
+                    $rules["sections.{$key}.items.*.value"] = ['required', 'numeric', 'min:0', 'max:999999999'];
+                    $rules["sections.{$key}.items.*.suffix"] = ['nullable', 'string', 'max:20'];
+                }
+
+                if (in_array($this->selectedPage, ['about', 'doctors'], true) && $key === 'values') {
+                    $rules["sections.{$key}.items.*.icon"] = [
+                        'required',
+                        'string',
+                        Rule::in(array_keys(PageContent::icons())),
+                    ];
+                }
+
+                if ($this->selectedPage === 'doctors' && $key === 'values') {
+                    $rules["sections.{$key}.items.*.icon_color"] = ['required', 'regex:/\A#[0-9a-fA-F]{6}\z/'];
+                }
+            }
+        }
+
+        return $rules;
+    }
 
     public function mount(): void
     {
@@ -38,37 +96,7 @@ new class extends Component
             abort(404);
         }
 
-        $rules = [
-            'selectedPage' => ['required', 'string', 'in:'.implode(',', array_keys($pages))],
-        ];
-
-        foreach ($pages[$this->selectedPage]['sections'] as $key => $section) {
-            $rules["sections.{$key}.title"] = ['required', 'string', 'max:120'];
-            $rules["sections.{$key}.description"] = ['nullable', 'string', 'max:1000'];
-            $rules["sections.{$key}.enabled"] = ['required', 'boolean'];
-
-            if (isset($section['items'])) {
-                $rules["sections.{$key}.items"] = ['present', 'array', 'max:30'];
-                $rules["sections.{$key}.items.*.id"] = ['nullable', 'integer', 'min:1'];
-                $rules["sections.{$key}.items.*.title"] = ['required', 'string', 'max:120'];
-                $rules["sections.{$key}.items.*.description"] = ['nullable', 'string', 'max:1000'];
-
-                if (in_array($key, ['hero_stats', 'statistics'], true)) {
-                    $rules["sections.{$key}.items.*.value"] = ['required', 'numeric', 'min:0', 'max:999999999'];
-                    $rules["sections.{$key}.items.*.suffix"] = ['nullable', 'string', 'max:20'];
-                }
-
-                if (in_array($this->selectedPage, ['about', 'doctors'], true) && $key === 'values') {
-                    $rules["sections.{$key}.items.*.icon"] = ['required', 'string', 'in:'.implode(',', array_keys(PageContent::icons()))];
-                }
-
-                if ($this->selectedPage === 'doctors' && $key === 'values') {
-                    $rules["sections.{$key}.items.*.icon_color"] = ['required', 'regex:/\A#[0-9a-fA-F]{6}\z/'];
-                }
-            }
-        }
-
-        $validated = $this->validate($rules);
+        $validated = $this->validate();
         PageContent::savePage($this->selectedPage, $validated['sections']);
         $this->sections = PageContent::forPage($this->selectedPage);
         $this->drafts[$this->selectedPage] = $this->sections;

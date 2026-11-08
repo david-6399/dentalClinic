@@ -57,6 +57,40 @@ it('saves and reorders repeatable section items', function () {
         ->assertSee('Meet your dentist');
 });
 
+it('validates repeatable items when creating and updating them', function () {
+    $editor = Livewire::test('pages::dashboard.costumize-pages')
+        ->call('selectPage', 'services')
+        ->call('addItem', 'journey')
+        ->set('sections.journey.items.4.title', '');
+
+    $editor->call('save')->assertHasErrors(['sections.journey.items.4.title' => 'required']);
+
+    $editor->set('sections.journey.items.4.title', 'New journey step')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $editor->set('sections.journey.items.4.title', str_repeat('x', 121))
+        ->call('save')
+        ->assertHasErrors(['sections.journey.items.4.title' => 'max']);
+
+    expect(PageSectionItem::query()
+        ->whereHas('section', fn ($query) => $query->where('page_key', 'services')->where('section_key', 'journey'))
+        ->where('title', 'New journey step')
+        ->exists())->toBeTrue();
+});
+
+it('rejects an item id that belongs to a different section', function () {
+    $foreignItemId = PageSectionItem::query()
+        ->whereHas('section', fn ($query) => $query->where('page_key', 'contact')->where('section_key', 'faq'))
+        ->value('id');
+
+    Livewire::test('pages::dashboard.costumize-pages')
+        ->call('selectPage', 'services')
+        ->set('sections.journey.items.0.id', $foreignItemId)
+        ->call('save')
+        ->assertHasErrors(['sections.journey.items.0.id' => 'exists']);
+});
+
 it('toggles section visibility without changing pages', function () {
     $editor = Livewire::test('pages::dashboard.costumize-pages');
 

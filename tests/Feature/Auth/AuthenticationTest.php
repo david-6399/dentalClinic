@@ -5,7 +5,8 @@ use App\Models\User;
 test('login screen can be rendered', function () {
     $response = $this->get('/login');
 
-    $response->assertStatus(200);
+    $response->assertOk()
+        ->assertSee('Please enter your credentials to access your account.');
 });
 
 test('users can authenticate using the login screen', function () {

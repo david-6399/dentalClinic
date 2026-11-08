@@ -98,11 +98,14 @@ new class extends Component {
         </nav>
 
         <div class="absolute bottom-4 left-4 right-4">
-            <a href="#billing"
-                class="flex items-center space-x-3 px-4 py-3 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors duration-200">
-                <i data-lucide="receipt" class="w-5 h-5"></i>
-                <span class="font-medium">Billing</span>
-            </a>
+            <form action="{{route('logout')}}" method="POST">
+                @csrf
+                <button type="submit"
+                    class="flex items-center space-x-3 px-4 py-3 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors duration-200">
+                    <i data-lucide="receipt" class="w-5 h-5"></i>
+                    <span class="font-medium">LogOut</span>
+                </button>
+            </form>
         </div>
     </div>
 

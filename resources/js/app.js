@@ -46,18 +46,48 @@ if (mobileBtn && mobileMenu) {
 })();
 
 // ─── Scroll reveal ───
-(function initReveal() {
-  const items = document.querySelectorAll('.reveal, .reveal-left, .reveal-right');
-  if (!items.length) return;
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('visible');
-        observer.unobserve(entry.target);
-      }
+(function () {
+    const selector = '.reveal, .reveal-left, .reveal-right';
+
+    const observer = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+            if (entry.isIntersecting) {
+                entry.target.classList.add('visible');
+                observer.unobserve(entry.target);
+            }
+        });
+    }, {
+        threshold: 0.12
     });
-  }, { threshold: 0.12 });
-  items.forEach(el => observer.observe(el));
+
+    function initReveal() {
+        document.querySelectorAll(selector).forEach(el => {
+            // Don't animate an element that has already been revealed
+            if (el.classList.contains('visible')) return;
+
+            observer.observe(el);
+        });
+    }
+
+    // Initial page load
+    initReveal();
+
+    // Livewire 4 navigation and DOM updates
+    document.addEventListener('livewire:navigated', initReveal);
+
+    document.addEventListener('livewire:init', () => {
+        Livewire.hook('morph.updated', ({ el }) => {
+            if (el.matches?.(selector)) {
+                initReveal();
+            }
+
+            el.querySelectorAll?.(selector).forEach(item => {
+                if (!item.classList.contains('visible')) {
+                    observer.observe(item);
+                }
+            });
+        });
+    });
 })();
 
 // ─── Counter animation ───
