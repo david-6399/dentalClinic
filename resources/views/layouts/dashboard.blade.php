@@ -19,7 +19,10 @@
 </head>
 
 <body class="bg-gray-50 dark:bg-gray-900 max-h-screen overflow-hidden font-sans antialiased text-gray-900 dark:text-gray-100">
+    
 
+    <livewire:dashboard.top-bar />
+    
     <div class="flex h-screen">
         <livewire:dashboard.sidbar />
         <!-- Main Content -->

@@ -168,7 +168,7 @@ new class extends Component {
 ?>
 
 <div class="flex min-h-screen flex-col">
-    <header
+    {{-- <header
         class="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900">
         <div class="flex items-center gap-4">
             <button onclick="toggleSidebar()" class="rounded-lg p-2 hover:bg-gray-100 dark:hover:bg-gray-800 md:hidden"
@@ -196,7 +196,7 @@ new class extends Component {
                 </div>
             </div>
         </div>
-    </header>
+    </header> --}}
 
     <main class="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div class="mx-auto w-full max-w-7xl space-y-6">

@@ -27,6 +27,7 @@ route::middleware('auth')->group(function () {
     route::livewire('/dashboard/doctors', 'pages::dashboard.doctor')->name('dashboard.doctors');
     route::livewire('/dashboard/services', 'pages::dashboard.service')->name('dashboard.services');
     route::livewire('/dashboard/customize-pages', 'pages::dashboard.costumize-pages')->name('dashboard.customize-pages');
+    route::livewire('/dashboard/profile', 'pages::dashboard.profile')->name('dashboard.profile');
 
 });
 
