@@ -97,7 +97,7 @@ new class extends Component {
             
         </nav>
 
-        <div class="absolute bottom-4 left-4 right-4">
+        <div class="absolute bottom-4 left-4 right-4 md:pb-20">
             <form action="{{route('logout')}}" method="POST">
                 @csrf
                 <button type="submit"
