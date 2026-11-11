@@ -58,7 +58,7 @@ new class extends Component
 };
 ?>
 
-<div class="flex min-h-screen min-w-0 flex-col">
+<div class="flex h-full min-h-0 min-w-0 flex-col">
     {{-- <header
         class="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900 sm:px-6">
         <div class="flex min-w-0 items-center gap-3 sm:gap-4">
@@ -89,7 +89,7 @@ new class extends Component
         </div>
     </header> --}}
 
-    <main class="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+    <main class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div class="mx-auto w-full max-w-7xl space-y-6">
             <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                 <div>

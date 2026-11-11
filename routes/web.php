@@ -24,7 +24,7 @@ route::middleware('auth')->group(function () {
     route::livewire('/dashboard', 'pages::dashboard.main')->name('dashboard');
     route::livewire('/dashboard/appointments', 'pages::dashboard.appointement')->name('dashboard.appointments');
     route::livewire('/dashboard/patients', 'pages::dashboard.patient')->name('dashboard.patients');
-    route::livewire('/dashboard/doctors', 'pages::dashboard.doctor')->name('dashboard.doctors');
+    route::livewire('/dashboard/doctors', 'pages::dashboard.doctors')->name('dashboard.doctors');
     route::livewire('/dashboard/services', 'pages::dashboard.service')->name('dashboard.services');
     route::livewire('/dashboard/customize-pages', 'pages::dashboard.costumize-pages')->name('dashboard.customize-pages');
     route::livewire('/dashboard/profile', 'pages::dashboard.profile')->name('dashboard.profile');

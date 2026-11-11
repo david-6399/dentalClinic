@@ -18,21 +18,25 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 
-<body class="bg-gray-50 dark:bg-gray-900 max-h-screen overflow-hidden font-sans antialiased text-gray-900 dark:text-gray-100">
+<body class="bg-gray-50 dark:bg-gray-900 flex h-dvh flex-col overflow-hidden font-sans antialiased text-gray-900 dark:text-gray-100">
     
 
     <livewire:dashboard.top-bar />
     
-    <div class="flex h-screen">
+    <div class="flex min-h-0 flex-1">
         <livewire:dashboard.sidbar />
         <!-- Main Content -->
-        <div class="flex-1 flex flex-col min-h-screen md:ml-0 dark:bg-gray-950">
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col dark:bg-gray-950">
             {{ $slot }}
         </div>
     </div>
 
     <script>
         lucide.createIcons();
+
+        document.addEventListener('livewire:init', () => {
+            Livewire.hook('morph.updated', () => lucide.createIcons());
+        });
 
         function toggleSidebar() {
             const sidebar = document.getElementById('sidebar');

@@ -2,12 +2,14 @@
 
 namespace Database\Factories;
 
+use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
 
 /**
- * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\User>
+ * @extends Factory<User>
  */
 class UserFactory extends Factory
 {
@@ -40,5 +42,38 @@ class UserFactory extends Factory
         return $this->state(fn (array $attributes) => [
             'email_verified_at' => null,
         ]);
+    }
+
+    public function admin(): static
+    {
+        return $this->afterCreating(function (User $user) {
+            if (! Role::where('name', 'admin')->where('guard_name', 'web')->exists()) {
+                Role::create(['name' => 'admin', 'guard_name' => 'web']);
+            }
+
+            $user->assignRole('admin');
+        });
+    }
+
+    public function receptionist(): static
+    {
+        return $this->afterCreating(function (User $user) {
+            if (! Role::where('name', 'receptionist')->where('guard_name', 'web')->exists()) {
+                Role::create(['name' => 'receptionist', 'guard_name' => 'web']);
+            }
+
+            $user->assignRole('receptionist');
+        });
+    }
+
+    public function doctor(): static
+    {
+        return $this->afterCreating(function (User $user) {
+            if (! Role::where('name', 'doctor')->where('guard_name', 'web')->exists()) {
+                Role::create(['name' => 'doctor', 'guard_name' => 'web']);
+            }
+
+            $user->assignRole('doctor');
+        });
     }
 }

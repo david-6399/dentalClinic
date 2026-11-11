@@ -3,8 +3,8 @@
 namespace Database\Seeders;
 
 use App\Models\User;
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Schema;
 
 class DatabaseSeeder extends Seeder
 {
@@ -13,13 +13,26 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        $this->call(RoleSeeder::class);
         $this->call(PageContentSeeder::class);
+        $this->call(DoctorSeeder::class);
 
-        // User::factory(10)->create();
+        $admin = User::query()->firstOrCreate(
+            ['email' => 'admin@clinic.test'],
+            ['name' => 'Clinic Admin', 'password' => 'password'],
+        );
+        if (Schema::hasColumn('users', 'role')) {
+            $admin->setAttribute('role', 'admin')->save();
+        }
+        $admin->syncRoles('admin');
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+        $receptionist = User::query()->firstOrCreate(
+            ['email' => 'receptionist@clinic.test'],
+            ['name' => 'Clinic Receptionist', 'password' => 'password'],
+        );
+        if (Schema::hasColumn('users', 'role')) {
+            $receptionist->setAttribute('role', 'receptionist')->save();
+        }
+        $receptionist->syncRoles('receptionist');
     }
 }

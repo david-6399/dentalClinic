@@ -1,52 +1,79 @@
 <?php
 
+use App\Livewire\Forms\DoctorForm;
+use App\Models\Doctor;
+use App\Services\DoctorService;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Url;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 use Livewire\WithPagination;
 
 new class extends Component {
-    use WithPagination;
+    use WithFileUploads, WithPagination;
 
+    #[Url]
     public string $search = '';
-    public array $doctors = [
-        ['id' => 1, 'name' => 'Dr. Ahmed Benali', 'specialty' => 'Implantology', 'email' => 'ahmed.benali@novadental.com', 'phone' => '+213 555 010 241', 'experience' => 15, 'patients' => 248, 'status' => 'Active'],
-        ['id' => 2, 'name' => 'Dr. Sarah Meziani', 'specialty' => 'Orthodontics', 'email' => 'sarah.meziani@novadental.com', 'phone' => '+213 555 010 392', 'experience' => 10, 'patients' => 186, 'status' => 'Active'],
-        ['id' => 3, 'name' => 'Dr. Karim Hadj', 'specialty' => 'Pediatric dentistry', 'email' => 'karim.hadj@novadental.com', 'phone' => '+213 555 010 517', 'experience' => 8, 'patients' => 143, 'status' => 'Active'],
-        ['id' => 4, 'name' => 'Dr. Lina Cherif', 'specialty' => 'Cosmetic dentistry', 'email' => 'lina.cherif@novadental.com', 'phone' => '+213 555 010 628', 'experience' => 12, 'patients' => 201, 'status' => 'Active'],
-        ['id' => 5, 'name' => 'Dr. Yacine Amrani', 'specialty' => 'Endodontics', 'email' => 'yacine.amrani@novadental.com', 'phone' => '+213 555 010 733', 'experience' => 7, 'patients' => 112, 'status' => 'On leave'],
-        ['id' => 6, 'name' => 'Dr. Nadia Bensaid', 'specialty' => 'Periodontics', 'email' => 'nadia.bensaid@novadental.com', 'phone' => '+213 555 010 846', 'experience' => 11, 'patients' => 174, 'status' => 'Active'],
-        ['id' => 7, 'name' => 'Dr. Rami Khelifi', 'specialty' => 'Oral surgery', 'email' => 'rami.khelifi@novadental.com', 'phone' => '+213 555 010 951', 'experience' => 9, 'patients' => 158, 'status' => 'Active'],
-        ['id' => 8, 'name' => 'Dr. Maya Touati', 'specialty' => 'General dentistry', 'email' => 'maya.touati@novadental.com', 'phone' => '+213 555 010 164', 'experience' => 6, 'patients' => 96, 'status' => 'Active'],
-    ];
+
+    public string $statusFilter = '';
+
     public bool $showForm = false;
+
     public ?int $editingId = null;
-    public string $name = '';
-    public string $specialty = '';
-    public string $email = '';
-    public string $phone = '';
-    public string $experience = '';
-    public string $status = 'Active';
+
+    public DoctorForm $form;
 
     #[Computed]
     public function paginatedDoctors(): LengthAwarePaginator
     {
-        $search = mb_strtolower(trim($this->search));
-        $doctors = collect($this->doctors)->filter(fn(array $doctor) => $search === '' || str_contains(mb_strtolower(implode(' ', [$doctor['name'], $doctor['specialty'], $doctor['email'], $doctor['phone'], $doctor['status']])), $search))->sortBy('name')->values();
+        return app(DoctorService::class)->paginate([
+            'search' => $this->search,
+            'active' => match ($this->statusFilter) {
+                'active' => true,
+                'inactive' => false,
+                default => null,
+            },
+        ]);
+    }
 
-        $perPage = 6;
-        $page = $this->getPage();
-
-        return new LengthAwarePaginator($doctors->forPage($page, $perPage)->values(), $doctors->count(), $perPage, $page, ['path' => request()->url(), 'pageName' => 'page']);
+    #[Computed]
+    public function totalDoctors(): int
+    {
+        return Doctor::query()->count();
     }
 
     #[Computed]
     public function activeDoctors(): int
     {
-        return collect($this->doctors)->where('status', 'Active')->count();
+        return Doctor::query()->where('is_active', true)->count();
+    }
+
+    #[Computed]
+    public function specialtyCount(): int
+    {
+        return Doctor::query()->distinct()->count('specialty');
+    }
+
+    #[Computed]
+    public function patientCount(): int
+    {
+        // TODO: Calculate this once appointments are available.
+        return 0;
+    }
+
+    #[Computed]
+    public function editingDoctor(): ?Doctor
+    {
+        return $this->editingId === null ? null : Doctor::query()->with('media')->find($this->editingId);
     }
 
     public function updatedSearch(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedStatusFilter(): void
     {
         $this->resetPage();
     }
@@ -59,55 +86,46 @@ new class extends Component {
 
     public function editDoctor(int $id): void
     {
-        $doctor = collect($this->doctors)->firstWhere('id', $id);
+        $doctor = Doctor::query()->findOrFail($id);
 
-        if (!$doctor) {
-            return;
-        }
-
-        $this->editingId = $id;
-        $this->name = $doctor['name'];
-        $this->specialty = $doctor['specialty'];
-        $this->email = $doctor['email'];
-        $this->phone = $doctor['phone'];
-        $this->experience = (string) $doctor['experience'];
-        $this->status = $doctor['status'];
+        $this->resetForm();
+        $this->editingId = $doctor->id;
+        $this->form->setDoctor($doctor);
         $this->showForm = true;
     }
 
-    public function saveDoctor(): void
+    public function saveDoctor(DoctorService $doctorService): void
     {
-        $validated = $this->validate([
-            'name' => ['required', 'string', 'max:120'],
-            'specialty' => ['required', 'string', 'max:100'],
-            'email' => ['required', 'email', 'max:160'],
-            'phone' => ['required', 'string', 'max:40'],
-            'experience' => ['required', 'integer', 'min:0', 'max:70'],
-            'status' => ['required', 'in:Active,On leave'],
-        ]);
+        $data = $this->form->validate();
 
-        $doctor = [...$validated, 'experience' => (int) $validated['experience'], 'patients' => 0];
-
-        if ($this->editingId !== null) {
-            foreach ($this->doctors as $index => $existingDoctor) {
-                if ($existingDoctor['id'] === $this->editingId) {
-                    $this->doctors[$index] = ['id' => $this->editingId, 'patients' => $existingDoctor['patients'], ...$doctor];
-                    break;
-                }
+        foreach (['email', 'phone', 'bio'] as $field) {
+            if (($data[$field] ?? null) === '') {
+                $data[$field] = null;
             }
+        }
+
+        if (($data['years_of_experience'] ?? null) === '') {
+            $data['years_of_experience'] = null;
+        }
+
+        if ($this->editingId === null) {
+            $doctorService->create($data);
+            $message = __('Doctor created successfully.');
         } else {
-            $doctor['id'] = (collect($this->doctors)->max('id') ?? 0) + 1;
-            $this->doctors[] = $doctor;
+            $doctorService->update(Doctor::query()->findOrFail($this->editingId), $data);
+            $message = __('Doctor updated successfully.');
         }
 
         $this->closeForm();
         $this->resetPage();
+        $this->dispatch('doctor-notification', message: $message);
     }
 
-    public function deleteDoctor(int $id): void
+    public function deleteDoctor(int $id, DoctorService $doctorService): void
     {
-        $this->doctors = array_values(array_filter($this->doctors, fn(array $doctor) => $doctor['id'] !== $id));
+        $doctorService->delete(Doctor::query()->findOrFail($id));
         $this->resetPage();
+        $this->dispatch('doctor-notification', message: __('Doctor deleted successfully.'));
     }
 
     public function closeForm(): void
@@ -119,13 +137,8 @@ new class extends Component {
     private function resetForm(): void
     {
         $this->resetValidation();
+        $this->form->reset();
         $this->editingId = null;
-        $this->name = '';
-        $this->specialty = '';
-        $this->email = '';
-        $this->phone = '';
-        $this->experience = '';
-        $this->status = 'Active';
     }
 
     public function render()
@@ -135,7 +148,13 @@ new class extends Component {
 };
 ?>
 
-<div class="flex min-h-screen min-w-0 flex-col">
+<div class="flex h-full min-h-0 min-w-0 flex-col">
+    <div x-data="{ visible: false, message: '', timeout: null }"
+        x-on:doctor-notification.window="message = $event.detail.message; visible = true; clearTimeout(timeout); timeout = setTimeout(() => visible = false, 3000)"
+        x-show="visible" x-transition x-cloak role="status"
+        class="fixed right-4 top-4 z-[60] rounded-lg bg-gray-900 px-4 py-3 text-sm font-medium text-white shadow-lg">
+        <span x-text="message"></span>
+    </div>
     {{-- <header
         class="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900 sm:px-6">
         <div class="flex min-w-0 items-center gap-3 sm:gap-4">
@@ -166,11 +185,11 @@ new class extends Component {
         </div>
     </header> --}}
 
-    <main class="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+    <main class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div class="mx-auto w-full max-w-7xl space-y-6">
             <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                    <h2 class="text-2xl font-bold text-gray-900 dark:text-white">Medical team</h2>
+                    <h2 class="text-2xl font-bold text-gray-900 dark:text-white">Medical team </h2>
                     <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Manage your clinic’s doctors and
                         specialties.</p>
                 </div>
@@ -188,7 +207,8 @@ new class extends Component {
                             data-lucide="users" class="h-5 w-5"></i></span>
                     <div>
                         <p class="text-sm text-gray-500 dark:text-gray-400">Total doctors</p>
-                        <p class="mt-1 text-2xl font-semibold text-gray-900 dark:text-white">{{ count($doctors) }}</p>
+                        <p class="mt-1 text-2xl font-semibold text-gray-900 dark:text-white">{{ $this->totalDoctors }}
+                        </p>
                     </div>
                 </article>
                 <article
@@ -210,7 +230,7 @@ new class extends Component {
                     <div>
                         <p class="text-sm text-gray-500 dark:text-gray-400">Specialties</p>
                         <p class="mt-1 text-2xl font-semibold text-gray-900 dark:text-white">
-                            {{ collect($doctors)->pluck('specialty')->unique()->count() }}</p>
+                            {{ $this->specialtyCount }}</p>
                     </div>
                 </article>
                 <article
@@ -221,15 +241,10 @@ new class extends Component {
                     <div>
                         <p class="text-sm text-gray-500 dark:text-gray-400">Patient panel</p>
                         <p class="mt-1 text-2xl font-semibold text-gray-900 dark:text-white">
-                            {{ number_format(collect($doctors)->sum('patients')) }}</p>
+                            {{ number_format($this->patientCount) }}</p>
                     </div>
                 </article>
             </section>
-
-             <div
-                class="rounded-xl border border-red-200 bg-red-100 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-850 dark:text-red-900">
-                Demonstration records only. Changes are temporary and are not saved to a database.
-            </div>
 
             <section
                 class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
@@ -249,47 +264,62 @@ new class extends Component {
                             placeholder="Search name or specialty"
                             class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
                     </label>
+                    <label class="block w-full sm:w-44">
+                        <span class="sr-only">Filter by status</span>
+                        <select wire:model.live="statusFilter"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                            <option value="">All statuses</option>
+                            <option value="active">{{ __('Active') }}</option>
+                            <option value="inactive">{{ __('On leave') }}</option>
+                        </select>
+                    </label>
                 </div>
 
                 <div class="space-y-3 p-4 md:hidden">
                     @forelse ($this->paginatedDoctors as $doctor)
-                        <article wire:key="doctor-mobile-{{ $doctor['id'] }}"
+                        <article wire:key="doctor-mobile-{{ $doctor->id }}"
                             class="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
                             <div class="flex items-start gap-3">
-                                <div
-                                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-100 text-xs font-semibold text-primary-700 dark:bg-primary-900/50 dark:text-primary-200">
-                                    {{ collect(explode(' ', str_replace('Dr. ', '', $doctor['name'])))->map(fn($part) => mb_substr($part, 0, 1))->take(2)->implode('') }}
-                                </div>
+                                @if ($doctor->getFirstMedia('photo'))
+                                    <img src="{{ $doctor->photo_thumb_url }}" alt="{{ $doctor->name }}"
+                                        class="h-10 w-10 shrink-0 rounded-full object-cover">
+                                @else
+                                    <div
+                                        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-100 text-xs font-semibold text-primary-700 dark:bg-primary-900/50 dark:text-primary-200">
+                                        {{ collect(explode(' ', str_replace('Dr. ', '', $doctor->name)))->map(fn($part) => mb_substr($part, 0, 1))->take(2)->implode('') }}
+                                    </div>
+                                @endif
                                 <div class="min-w-0 flex-1">
                                     <h4 class="truncate text-sm font-semibold text-gray-900 dark:text-white">
-                                        {{ $doctor['name'] }}</h4>
-                                    <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">{{ $doctor['specialty'] }}
+                                        {{ $doctor->name }}</h4>
+                                    <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">{{ $doctor->specialty }}
                                     </p>
                                 </div>
                                 <span
-                                    class="shrink-0 rounded-full px-2 py-1 text-xs font-medium {{ $doctor['status'] === 'Active' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' }}">{{ $doctor['status'] }}</span>
+                                    class="shrink-0 rounded-full px-2 py-1 text-xs font-medium {{ $doctor->is_active ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' }}">{{ __($doctor->is_active ? 'Active' : 'On leave') }}</span>
                             </div>
                             <dl
                                 class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-gray-100 pt-3 text-sm dark:border-gray-700">
                                 <div class="col-span-2 min-w-0">
                                     <dt class="text-xs text-gray-500 dark:text-gray-400">Email</dt>
-                                    <dd class="truncate text-gray-800 dark:text-gray-200">{{ $doctor['email'] }}</dd>
+                                    <dd class="truncate text-gray-800 dark:text-gray-200">{{ $doctor->email }}</dd>
                                 </div>
                                 <div>
                                     <dt class="text-xs text-gray-500 dark:text-gray-400">Experience</dt>
-                                    <dd class="text-gray-800 dark:text-gray-200">{{ $doctor['experience'] }} years</dd>
+                                    <dd class="text-gray-800 dark:text-gray-200">{{ $doctor->years_of_experience }}
+                                        years</dd>
                                 </div>
                                 <div>
                                     <dt class="text-xs text-gray-500 dark:text-gray-400">Patients</dt>
                                     <dd class="text-gray-800 dark:text-gray-200">
-                                        {{ number_format($doctor['patients']) }}</dd>
+                                        {{ number_format($this->patientCount) }}</dd>
                                 </div>
                             </dl>
                             <div class="mt-3 flex justify-end gap-2 border-t border-gray-100 pt-2 dark:border-gray-700">
-                                <button wire:click="editDoctor({{ $doctor['id'] }})"
+                                <button wire:click="editDoctor({{ $doctor->id }})"
                                     class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/50"><i
                                         data-lucide="pencil" class="h-4 w-4"></i> Edit</button>
-                                <button wire:click="deleteDoctor({{ $doctor['id'] }})"
+                                <button wire:click="deleteDoctor({{ $doctor->id }})"
                                     wire:confirm="Delete this doctor?"
                                     class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/50"><i
                                         data-lucide="trash-2" class="h-4 w-4"></i> Delete</button>
@@ -301,7 +331,8 @@ new class extends Component {
                     @endforelse
                 </div>
 
-                <div class="hidden overflow-x-auto md:block">
+                <div class="hidden overflow-x-auto md:block" wire:loading.class="opacity-50"
+                    wire:target="search,statusFilter">
                     <table class="w-full min-w-[850px] text-left">
                         <thead class="bg-gray-50 dark:bg-gray-900/50">
                             <tr class="border-b border-gray-200 dark:border-gray-700">
@@ -330,41 +361,47 @@ new class extends Component {
                         </thead>
                         <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                             @forelse ($this->paginatedDoctors as $doctor)
-                                <tr wire:key="doctor-{{ $doctor['id'] }}"
+                                <tr wire:key="doctor-{{ $doctor->id }}"
                                     class="transition hover:bg-gray-50 dark:hover:bg-gray-700/40">
                                     <td class="whitespace-nowrap px-6 py-4">
                                         <div class="flex items-center gap-3">
-                                            <div
-                                                class="flex h-9 w-9 items-center justify-center rounded-full bg-primary-100 text-xs font-semibold text-primary-700 dark:bg-primary-900/50 dark:text-primary-200">
-                                                {{ collect(explode(' ', str_replace('Dr. ', '', $doctor['name'])))->map(fn($part) => mb_substr($part, 0, 1))->take(2)->implode('') }}
-                                            </div><span
-                                                class="text-sm font-medium text-gray-900 dark:text-white">{{ $doctor['name'] }}</span>
+                                            @if ($doctor->getFirstMedia('photo'))
+                                                <img src="{{ $doctor->photo_thumb_url }}" alt="{{ $doctor->name }}"
+                                                    class="h-9 w-9 rounded-full object-cover">
+                                            @else
+                                                <div
+                                                    class="flex h-9 w-9 items-center justify-center rounded-full bg-primary-100 text-xs font-semibold text-primary-700 dark:bg-primary-900/50 dark:text-primary-200">
+                                                    {{ collect(explode(' ', str_replace('Dr. ', '', $doctor->name)))->map(fn($part) => mb_substr($part, 0, 1))->take(2)->implode('') }}
+                                                </div>
+                                            @endif
+                                            <span
+                                                class="text-sm font-medium text-gray-900 dark:text-white">{{ $doctor->name }}</span>
                                         </div>
                                     </td>
                                     <td class="px-6 py-4 text-sm text-gray-600 dark:text-gray-300">
-                                        {{ $doctor['specialty'] }}</td>
+                                        {{ $doctor->specialty }}</td>
                                     <td class="px-6 py-4">
-                                        <p class="text-sm text-gray-800 dark:text-gray-200">{{ $doctor['phone'] }}</p>
+                                        <p class="text-sm text-gray-800 dark:text-gray-200">{{ $doctor->phone }}</p>
                                         <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                                            {{ $doctor['email'] }}</p>
+                                            {{ $doctor->email }}</p>
                                     </td>
                                     <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-600 dark:text-gray-300">
-                                        {{ $doctor['experience'] }} years</td>
+                                        {{ $doctor->years_of_experience }} years</td>
                                     <td
                                         class="whitespace-nowrap px-6 py-4 text-sm font-medium text-gray-900 dark:text-white">
-                                        {{ number_format($doctor['patients']) }}</td>
+                                        {{ number_format($this->patientCount) }}</td>
                                     <td class="whitespace-nowrap px-6 py-4"><span
-                                            class="rounded-full px-2.5 py-1 text-xs font-medium {{ $doctor['status'] === 'Active' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' }}">{{ $doctor['status'] }}</span>
+                                            class="rounded-full px-2.5 py-1 text-xs font-medium {{ $doctor->is_active ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' }}">{{ __($doctor->is_active ? 'Active' : 'On leave') }}</span>
                                     </td>
                                     <td class="whitespace-nowrap px-6 py-4">
                                         <div class="flex justify-end gap-1">
-                                            <button wire:click="editDoctor({{ $doctor['id'] }})" title="Edit doctor"
-                                                aria-label="Edit {{ $doctor['name'] }}"
+                                            <button wire:click="editDoctor({{ $doctor->id }})" title="Edit doctor"
+                                                aria-label="Edit {{ $doctor->name }}"
                                                 class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300"><i
                                                     data-lucide="pencil" class="h-5 w-5"></i></button>
-                                            <button wire:click="deleteDoctor({{ $doctor['id'] }})"
+                                            <button wire:click="deleteDoctor({{ $doctor->id }})"
                                                 wire:confirm="Delete this doctor?" title="Delete doctor"
-                                                aria-label="Delete {{ $doctor['name'] }}"
+                                                aria-label="Delete {{ $doctor->name }}"
                                                 class="rounded-md p-2 text-gray-500 transition hover:bg-red-50 hover:text-red-700 dark:text-gray-400 dark:hover:bg-red-950/50 dark:hover:text-red-300"><i
                                                     data-lucide="trash-2" class="h-5 w-5"></i></button>
                                         </div>
@@ -429,34 +466,34 @@ new class extends Component {
                 <form wire:submit="saveDoctor" class="space-y-4">
                     <div><label for="doctor-name"
                             class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Full
-                            name</label><input id="doctor-name" wire:model="name" type="text"
+                            name</label><input id="doctor-name" wire:model="form.name" type="text"
                             class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                        @error('name')
+                        @error('form.name')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror
                     </div>
                     <div><label for="doctor-specialty"
                             class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Specialty</label><input
-                            id="doctor-specialty" wire:model="specialty" type="text"
+                            id="doctor-specialty" wire:model="form.specialty" type="text"
                             class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                        @error('specialty')
+                        @error('form.specialty')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror
                     </div>
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div><label for="doctor-email"
                                 class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Email</label><input
-                                id="doctor-email" wire:model="email" type="email"
+                                id="doctor-email" wire:model="form.email" type="email"
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                            @error('email')
+                            @error('form.email')
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
                         <div><label for="doctor-phone"
                                 class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Phone</label><input
-                                id="doctor-phone" wire:model="phone" type="tel"
+                                id="doctor-phone" wire:model="form.phone" type="tel"
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                            @error('phone')
+                            @error('form.phone')
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
@@ -464,31 +501,83 @@ new class extends Component {
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div><label for="doctor-experience"
                                 class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Years of
-                                experience</label><input id="doctor-experience" wire:model="experience"
+                                experience</label><input id="doctor-experience" wire:model="form.years_of_experience"
                                 type="number" min="0" max="70"
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                            @error('experience')
+                            @error('form.years_of_experience')
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
                         <div><label for="doctor-status"
                                 class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Status</label><select
-                                id="doctor-status" wire:model="status"
+                                id="doctor-status" wire:model="form.is_active"
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                                <option>Active</option>
-                                <option>On leave</option>
+                                <option value="1">{{ __('Active') }}</option>
+                                <option value="0">{{ __('On leave') }}</option>
                             </select>
-                            @error('status')
-                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                            @enderror
                         </div>
+                    </div>
+                    <fieldset>
+                        <legend class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                            {{ __('Languages') }}</legend>
+                        <div class="flex flex-wrap gap-4">
+                            @foreach (\App\Enums\Language::cases() as $language)
+                                <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                                    <input type="checkbox" wire:model="form.languages" value="{{ $language->value }}"
+                                        class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
+                                    {{ $language->label() }}
+                                </label>
+                            @endforeach
+                        </div>
+                        @error('form.languages')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                        @error('form.languages.*')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                    </fieldset>
+                    <div>
+                        <label for="doctor-bio"
+                            class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Biography') }}</label>
+                        <textarea id="doctor-bio" wire:model="form.bio" rows="3" maxlength="1000"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white"></textarea>
+                        @error('form.bio')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <div>
+                        <label for="doctor-photo"
+                            class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Photo</label>
+                        <input id="doctor-photo" wire:model="form.photo" type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            class="block w-full text-sm text-gray-700 file:mr-3 file:rounded-md file:border-0 file:bg-primary-50 file:px-3 file:py-2 file:font-medium file:text-primary-700 dark:text-gray-300">
+                        @error('form.photo')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                        <div wire:loading wire:target="form.photo" class="mt-2 text-sm text-gray-500">Uploading photo…
+                        </div>
+                        @if ($form->photo)
+                            <img src="{{ $form->photo->temporaryUrl() }}" alt="Photo preview"
+                                class="mt-3 h-16 w-16 rounded-full object-cover">
+                        @elseif ($this->editingDoctor?->getFirstMedia('photo'))
+                            <img src="{{ $this->editingDoctor->photo_thumb_url }}"
+                                alt="{{ $this->editingDoctor->name }}"
+                                class="mt-3 h-16 w-16 rounded-full object-cover">
+                        @endif
+                        @if ($this->editingDoctor?->getFirstMedia('photo'))
+                            <label class="mt-3 flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                                <input type="checkbox" wire:model="form.remove_photo"
+                                    class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
+                                Remove current photo
+                            </label>
+                        @endif
                     </div>
                     <div
                         class="flex flex-col-reverse gap-2 border-t border-gray-200 pt-4 dark:border-gray-700 sm:flex-row sm:justify-end">
                         <button type="button" wire:click="closeForm"
                             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">Cancel</button>
-                        <button type="submit"
-                            class="inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700"><i
+                        <button type="submit" wire:loading.attr="disabled" wire:target="saveDoctor,form.photo"
+                            class="inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"><i
                                 data-lucide="check" class="h-4 w-4"></i> Save doctor</button>
                     </div>
                 </form>

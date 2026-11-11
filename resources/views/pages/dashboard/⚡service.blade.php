@@ -137,7 +137,7 @@ new class extends Component {
 };
 ?>
 
-<div class="flex min-h-screen min-w-0 flex-col">
+<div class="flex h-full min-h-0 min-w-0 flex-col">
     {{-- <header
         class="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900 sm:px-6">
         <div class="flex min-w-0 items-center gap-3 sm:gap-4">

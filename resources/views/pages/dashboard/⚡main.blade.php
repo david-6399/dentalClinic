@@ -11,13 +11,12 @@ new class extends Component {
 };
 ?>
 
-<div class="flex flex-col min-h-screen bg-gray-100 dark:bg-gray-900">
-    
+<div class="flex flex-col h-full min-h-0 min-w-0 bg-gray-100 dark:bg-gray-900">
     <!-- Header -->
     
 
     <!-- Main Content Area -->
-    <main class="flex-1 p-6 overflow-y-auto">
+    <main class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div id="overview" class="space-y-6">
             <div>
                 <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Clinic overview</h1>
