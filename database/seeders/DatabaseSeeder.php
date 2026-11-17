@@ -14,8 +14,9 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $this->call(RoleSeeder::class);
-        $this->call(PageContentSeeder::class);
-        $this->call(DoctorSeeder::class);
+        // $this->call(PageContentSeeder::class);
+        $this->call(ServiceSeeder::class);
+        $this->call(PatientSeeder::class);
 
         $admin = User::query()->firstOrCreate(
             ['email' => 'admin@clinic.test'],

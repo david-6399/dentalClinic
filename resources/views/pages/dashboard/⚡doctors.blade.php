@@ -87,10 +87,10 @@ new class extends Component {
     public function editDoctor(int $id): void
     {
         $doctor = Doctor::query()->findOrFail($id);
-
         $this->resetForm();
         $this->editingId = $doctor->id;
         $this->form->setDoctor($doctor);
+        
         $this->showForm = true;
     }
 
@@ -464,17 +464,19 @@ new class extends Component {
                         aria-label="Close form"><i data-lucide="x" class="h-5 w-5"></i></button>
                 </div>
                 <form wire:submit="saveDoctor" class="space-y-4">
-                    <div><label for="doctor-name"
-                            class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Full
-                            name</label><input id="doctor-name" wire:model="form.name" type="text"
+                    <div>
+                        <label for="doctor-name"
+                            class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Full name</label>
+                        <input id="doctor-name" wire:model="form.name" type="text"
                             class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
                         @error('form.name')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror
                     </div>
-                    <div><label for="doctor-specialty"
-                            class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Specialty</label><input
-                            id="doctor-specialty" wire:model="form.specialty" type="text"
+                    <div>
+                        <label for="doctor-specialty"
+                            class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Specialty</label>
+                        <input id="doctor-specialty" wire:model="form.specialty" type="text"
                             class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
                         @error('form.specialty')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
@@ -508,12 +510,19 @@ new class extends Component {
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
-                        <div><label for="doctor-status"
-                                class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Status</label><select
+                        <?php $form->is_active == 1 ? $status = __('Active') : $status = __('On leave'); ?>
+                        <div>
+                            <label for="doctor-status" class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Status</label>
+                            <select
                                 id="doctor-status" wire:model="form.is_active"
-                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                                <option value="1">{{ __('Active') }}</option>
-                                <option value="0">{{ __('On leave') }}</option>
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white" placeholder="{{ $form->is_active }}">
+                                @if($form->is_active == 1)
+                                    <option value="1">{{ __('Active') }}</option>
+                                    <option value="0">{{ __('On leave') }}</option>
+                                @elseif($form->is_active == 0)
+                                    <option value="0">{{ __('On leave') }}</option>
+                                    <option value="1">{{ __('Active') }}</option>
+                                @endif
                             </select>
                         </div>
                     </div>
@@ -523,7 +532,8 @@ new class extends Component {
                         <div class="flex flex-wrap gap-4">
                             @foreach (\App\Enums\Language::cases() as $language)
                                 <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                                    <input type="checkbox" wire:model="form.languages" value="{{ $language->value }}"
+                                    <input type="checkbox" wire:model="form.languages"
+                                        value="{{ $language->value }}"
                                         class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
                                     {{ $language->label() }}
                                 </label>

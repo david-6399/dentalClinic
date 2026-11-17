@@ -49,7 +49,10 @@ class DoctorSeeder extends Seeder
         ];
 
         foreach ($doctors as $doctor) {
-            Doctor::query()->create($doctor);
+            Doctor::query()->firstOrCreate(
+                ['email' => $doctor['email']],
+                $doctor,
+            );
         }
     }
 }
