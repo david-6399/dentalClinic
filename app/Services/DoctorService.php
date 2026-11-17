@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Doctor;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
@@ -11,6 +12,21 @@ use Illuminate\Support\Facades\DB;
 
 class DoctorService
 {
+    public function optionsForSelect(?int $serviceId = null): Collection
+    {
+        return Doctor::query()
+            ->active()
+            ->when(
+                $serviceId !== null,
+                fn (Builder $query) => $query->whereHas(
+                    'services',
+                    fn (Builder $services) => $services->whereKey($serviceId)->active(),
+                ),
+            )
+            ->orderBy('name')
+            ->get(['id', 'name', 'specialty']);
+    }
+
     public function paginate(array $filters = []): LengthAwarePaginator
     {
         $search = trim((string) ($filters['search'] ?? ''));

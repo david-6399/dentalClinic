@@ -1,66 +1,81 @@
 <?php
 
+use App\Exceptions\SlotUnavailableException;
+use App\Http\Requests\StoreAppointmentRequest;
+use App\Http\Requests\UpdateAppointmentRequest;
+use App\Services\AppointmentService;
+use App\Services\CatalogService;
+use App\Services\DoctorService;
+use App\Services\PatientService;
+use Illuminate\Database\QueryException;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
 new class extends Component {
     use WithPagination;
 
-    public array $appointmentData = [];
     public string $search = '';
     public string $statusFilter = '';
     public bool $showForm = false;
+    public bool $showCancelForm = false;
     public ?int $editingId = null;
-    public string $patient = '';
+    public ?int $patientId = null;
+    public string $patientSearch = '';
+    public string $serviceId = '';
+    public string $doctorId = '';
     public string $appointmentDate = '';
     public string $appointmentTime = '';
-    public string $treatment = '';
-    public string $provider = '';
-    public string $status = 'Confirmed';
-
-    public function mount(): void
-    {
-        $today = now()->toDateString();
-        $tomorrow = now()->addDay()->toDateString();
-        $later = now()->addDays(2)->toDateString();
-
-        $this->appointmentData = [
-            ['id' => 1, 'patient' => 'Sofia Patel', 'date' => $today, 'time' => '08:30', 'treatment' => 'New patient exam', 'provider' => 'Dr. Carter', 'status' => 'Checked in'],
-            ['id' => 2, 'patient' => 'Emily Carter', 'date' => $today, 'time' => '09:15', 'treatment' => 'Hygiene & polish', 'provider' => 'Dr. Nguyen', 'status' => 'In chair'],
-            ['id' => 3, 'patient' => 'Marcus Lee', 'date' => $today, 'time' => '10:00', 'treatment' => 'Composite filling', 'provider' => 'Dr. Carter', 'status' => 'Confirmed'],
-            ['id' => 4, 'patient' => 'Noah Williams', 'date' => $today, 'time' => '10:45', 'treatment' => 'Root canal review', 'provider' => 'Dr. Nguyen', 'status' => 'Confirmed'],
-            ['id' => 5, 'patient' => 'Olivia Martin', 'date' => $today, 'time' => '11:30', 'treatment' => 'Dental cleaning', 'provider' => 'Dr. Carter', 'status' => 'Confirmed'],
-            ['id' => 6, 'patient' => 'Ethan Brooks', 'date' => $tomorrow, 'time' => '08:45', 'treatment' => 'Crown consultation', 'provider' => 'Dr. Nguyen', 'status' => 'Confirmed'],
-            ['id' => 7, 'patient' => 'Amelia Wilson', 'date' => $tomorrow, 'time' => '09:30', 'treatment' => 'Orthodontic check', 'provider' => 'Dr. Carter', 'status' => 'Confirmed'],
-            ['id' => 8, 'patient' => 'Lucas Thompson', 'date' => $tomorrow, 'time' => '10:15', 'treatment' => 'Tooth extraction', 'provider' => 'Dr. Nguyen', 'status' => 'Confirmed'],
-            ['id' => 9, 'patient' => 'Mia Robinson', 'date' => $tomorrow, 'time' => '13:00', 'treatment' => 'Whitening consultation', 'provider' => 'Dr. Carter', 'status' => 'Confirmed'],
-            ['id' => 10, 'patient' => 'James Garcia', 'date' => $later, 'time' => '08:30', 'treatment' => 'Dental cleaning', 'provider' => 'Dr. Nguyen', 'status' => 'Confirmed'],
-            ['id' => 11, 'patient' => 'Isabella Clark', 'date' => $later, 'time' => '09:15', 'treatment' => 'New patient exam', 'provider' => 'Dr. Carter', 'status' => 'Confirmed'],
-            ['id' => 12, 'patient' => 'Benjamin Lewis', 'date' => $later, 'time' => '11:00', 'treatment' => 'Filling follow-up', 'provider' => 'Dr. Nguyen', 'status' => 'Confirmed'],
-        ];
-    }
+    public string $source = 'phone';
+    public string $notes = '';
+    public string $cancellationReason = '';
+    public string $notification = '';
+    #[Locked]
+    public ?int $cancellingId = null;
 
     #[Computed]
     public function paginatedAppointments(): LengthAwarePaginator
     {
-        $search = mb_strtolower(trim($this->search));
-        $appointments = collect($this->appointmentData)
-            ->filter(function (array $appointment) use ($search): bool {
-                $searchable = mb_strtolower(implode(' ', [$appointment['patient'], $appointment['treatment'], $appointment['provider']]));
-                $matchesSearch = $search === '' || str_contains($searchable, $search);
-                $matchesStatus = $this->statusFilter === '' || $appointment['status'] === $this->statusFilter;
+        return app(AppointmentService::class)->paginate([
+            'search' => $this->search,
+            'status' => $this->statusFilter,
+            'per_page' => 5,
+        ]);
+    }
 
-                return $matchesSearch && $matchesStatus;
-            })
-            ->sortBy(fn(array $appointment) => $appointment['date'] . ' ' . $appointment['time'])
-            ->values();
+    #[Computed]
+    public function serviceOptions(): array
+    {
+        return app(CatalogService::class)->optionsForSelect();
+    }
 
-        $perPage = 5;
-        $page = $this->getPage();
+    #[Computed]
+    public function doctorOptions()
+    {
+        return app(DoctorService::class)->optionsForSelect($this->serviceId !== '' ? (int) $this->serviceId : null);
+    }
 
-        return new LengthAwarePaginator($appointments->forPage($page, $perPage)->values(), $appointments->count(), $perPage, $page, ['path' => request()->url(), 'pageName' => 'page']);
+    #[Computed]
+    public function patientOptions()
+    {
+        $terms = preg_split('/\s+/', trim($this->patientSearch), -1, PREG_SPLIT_NO_EMPTY);
+
+        if ($terms === false || $terms === []) {
+            return app(PatientService::class)->searchForSelect('', 10);
+        }
+
+        $patients = app(PatientService::class)->searchForSelect($terms[0], 50)->keyBy('id');
+
+        foreach (array_slice($terms, 1) as $term) {
+            $patients = $patients->intersectByKeys(
+                app(PatientService::class)->searchForSelect($term, 50)->keyBy('id'),
+            );
+        }
+
+        return $patients->take(10)->values();
     }
 
     public function updatedSearch(): void
@@ -73,6 +88,16 @@ new class extends Component {
         $this->resetPage();
     }
 
+    public function updatedServiceId(): void
+    {
+        $this->doctorId = '';
+    }
+
+    public function updatedPatientSearch(): void
+    {
+        $this->patientId = null;
+    }
+
     public function openCreateForm(): void
     {
         $this->resetForm();
@@ -80,66 +105,118 @@ new class extends Component {
         $this->showForm = true;
     }
 
-    public function editAppointment(int $id): void
+    public function editAppointment(int $id, AppointmentService $appointments): void
     {
-        $appointment = collect($this->appointmentData)->firstWhere('id', $id);
-
-        if (!$appointment) {
-            return;
-        }
-
-        $this->editingId = $id;
-        $this->patient = $appointment['patient'];
-        $this->appointmentDate = $appointment['date'];
-        $this->appointmentTime = $appointment['time'];
-        $this->treatment = $appointment['treatment'];
-        $this->provider = $appointment['provider'];
-        $this->status = $appointment['status'];
+        $this->resetForm();
+        $appointment = $appointments->find($id);
+        $this->editingId = $appointment->id;
+        $this->patientId = $appointment->patient_id;
+        $this->patientSearch = $appointment->patient->full_name;
+        $this->serviceId = (string) $appointment->service_id;
+        $this->doctorId = (string) $appointment->doctor_id;
+        $this->appointmentDate = $appointment->starts_at->toDateString();
+        $this->appointmentTime = $appointment->starts_at->format('H:i');
+        $this->source = $appointment->source;
+        $this->notes = $appointment->notes ?? '';
         $this->showForm = true;
     }
 
-    public function saveAppointment(): void
+    public function selectPatient(int $id): void
     {
-        $validated = $this->validate([
-            'patient' => ['required', 'string', 'max:120'],
-            'appointmentDate' => ['required', 'date'],
-            'appointmentTime' => ['required', 'date_format:H:i'],
-            'treatment' => ['required', 'string', 'max:120'],
-            'provider' => ['required', 'string', 'max:120'],
-            'status' => ['required', 'in:Confirmed,Checked in,In chair,Completed,Cancelled'],
-        ]);
+        $patient = $this->patientOptions->firstWhere('id', $id);
 
-        $appointment = [
-            'patient' => $validated['patient'],
-            'date' => $validated['appointmentDate'],
-            'time' => $validated['appointmentTime'],
-            'treatment' => $validated['treatment'],
-            'provider' => $validated['provider'],
-            'status' => $validated['status'],
-        ];
-
-        if ($this->editingId !== null) {
-            foreach ($this->appointmentData as $index => $existingAppointment) {
-                if ($existingAppointment['id'] === $this->editingId) {
-                    $this->appointmentData[$index] = ['id' => $this->editingId, ...$appointment];
-                    break;
-                }
-            }
-        } else {
-            $appointment['id'] = (collect($this->appointmentData)->max('id') ?? 0) + 1;
-            $this->appointmentData[] = $appointment;
+        if ($patient === null) {
+            return;
         }
 
-        $this->showForm = false;
-        $this->resetForm();
-        $this->resetPage();
+        $this->patientId = $patient->id;
+        $this->patientSearch = $patient->full_name;
     }
 
-    public function deleteAppointment(int $id): void
+    public function saveAppointment(AppointmentService $appointments): void
     {
-        $this->appointmentData = array_values(array_filter($this->appointmentData, fn(array $appointment) => $appointment['id'] !== $id));
+        $data = [
+            'patient_id' => $this->patientId,
+            'service_id' => $this->serviceId,
+            'doctor_id' => $this->doctorId,
+            'appointment_date' => $this->appointmentDate,
+            'appointment_time' => $this->appointmentTime,
+            'source' => $this->source,
+            'notes' => $this->notes !== '' ? $this->notes : null,
+        ];
+        $request = $this->editingId === null
+            ? new StoreAppointmentRequest
+            : new UpdateAppointmentRequest;
+        $validated = Validator::make($data, $request->rules())->validate();
 
+        try {
+            if ($this->editingId === null) {
+                $appointments->create($validated);
+                $message = __('Rendez-vous créé avec succès.');
+            } else {
+                $appointments->update($appointments->find($this->editingId), $validated);
+                $message = __('Rendez-vous modifié avec succès.');
+            }
+        } catch (SlotUnavailableException $exception) {
+            $this->addError('appointment_time', $exception->getMessage());
+
+            return;
+        } catch (QueryException $exception) {
+            report($exception);
+            $this->notification = __('Impossible d’enregistrer le rendez-vous. Réessayez.');
+
+            return;
+        } catch (InvalidArgumentException $exception) {
+            $this->addError('doctor_id', $exception->getMessage());
+
+            return;
+        }
+
+        $this->closeForm();
         $this->resetPage();
+        $this->notification = $message;
+    }
+
+    public function changeAppointmentStatus(int $id, string $status, AppointmentService $appointments): void
+    {
+        if ($status === 'cancelled') {
+            $this->cancellingId = $id;
+            $this->cancellationReason = '';
+            $this->showCancelForm = true;
+
+            return;
+        }
+
+        try {
+            $appointments->changeStatus($appointments->find($id), $status);
+            $this->notification = __('Statut du rendez-vous modifié.');
+        } catch (InvalidArgumentException $exception) {
+            $this->notification = $exception->getMessage();
+        }
+    }
+
+    public function confirmCancellation(AppointmentService $appointments): void
+    {
+        $this->validate(['cancellationReason' => ['required', 'string', 'max:2000']]);
+
+        if ($this->cancellingId === null) {
+            return;
+        }
+
+        $appointments->changeStatus(
+            $appointments->find($this->cancellingId),
+            'cancelled',
+            $this->cancellationReason,
+        );
+        $this->closeCancelForm();
+        $this->notification = __('Rendez-vous annulé.');
+    }
+
+    public function deleteAppointment(int $id, AppointmentService $appointments): void
+    {
+        $appointments->delete($appointments->find($id));
+        $this->resetPage();
+        $this->notification = __('Rendez-vous supprimé.');
     }
 
     public function closeForm(): void
@@ -148,16 +225,26 @@ new class extends Component {
         $this->resetForm();
     }
 
+    public function closeCancelForm(): void
+    {
+        $this->showCancelForm = false;
+        $this->cancellingId = null;
+        $this->cancellationReason = '';
+        $this->resetValidation('cancellationReason');
+    }
+
     private function resetForm(): void
     {
         $this->resetValidation();
         $this->editingId = null;
-        $this->patient = '';
+        $this->patientId = null;
+        $this->patientSearch = '';
+        $this->serviceId = '';
+        $this->doctorId = '';
         $this->appointmentDate = '';
         $this->appointmentTime = '';
-        $this->treatment = '';
-        $this->provider = '';
-        $this->status = 'Confirmed';
+        $this->source = 'phone';
+        $this->notes = '';
     }
 
     public function render()
@@ -213,10 +300,12 @@ new class extends Component {
                 </button>
             </div>
 
-            <div
-                class="rounded-xl border border-red-200 bg-red-100 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-850 dark:text-red-900">
-                Demonstration records only. Changes are temporary and are not saved to a database.
-            </div>
+            @if ($notification !== '')
+                <div role="status"
+                    class="rounded-xl border border-primary-200 bg-primary-50 px-4 py-3 text-sm text-primary-800 dark:border-primary-800 dark:bg-primary-950/40 dark:text-primary-200">
+                    {{ $notification }}
+                </div>
+            @endif
 
             <section
                 class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
@@ -242,11 +331,10 @@ new class extends Component {
                             <select wire:model.live="statusFilter"
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 sm:w-40">
                                 <option value="">All statuses</option>
-                                <option value="Confirmed">Confirmed</option>
-                                <option value="Checked in">Checked in</option>
-                                <option value="In chair">In chair</option>
-                                <option value="Completed">Completed</option>
-                                <option value="Cancelled">Cancelled</option>
+                                <option value="confirmed">Confirmed</option>
+                                <option value="completed">Completed</option>
+                                <option value="cancelled">Cancelled</option>
+                                <option value="no_show">No-show</option>
                             </select>
                         </label>
                     </div>
@@ -255,46 +343,55 @@ new class extends Component {
                 <div class="space-y-3 p-4 md:hidden">
                     @forelse ($this->paginatedAppointments as $appointment)
                         @php
-                            $mobileStatusClasses = match ($appointment['status']) {
-                                'Checked in' => 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
-                                'In chair' => 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
-                                'Completed' => 'bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300',
-                                'Cancelled' => 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+                            $mobileStatusClasses = match ($appointment->status) {
+                                'confirmed' => 'bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300',
+                                'completed' => 'bg-accent-100 text-accent-700 dark:bg-accent-900/30 dark:text-accent-300',
+                                'cancelled' => 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
+                                'no_show' => 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
                                 default => 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
                             };
                         @endphp
-                        <article wire:key="appointment-mobile-{{ $appointment['id'] }}"
+                        <article wire:key="appointment-mobile-{{ $appointment->id }}"
                             class="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
                             <div class="flex items-start justify-between gap-3">
                                 <div class="min-w-0">
                                     <h4 class="truncate text-sm font-semibold text-gray-900 dark:text-white">
-                                        {{ $appointment['patient'] }} </h4>
+                                        {{ $appointment->patient->full_name }} </h4>
                                     <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                                        {{ $appointment['treatment'] }}</p>
+                                        {{ $appointment->service->name }}</p>
                                 </div>
                                 <span
-                                    class="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium {{ $mobileStatusClasses }}">{{ $appointment['status'] }}</span>
+                                    class="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium {{ $mobileStatusClasses }}">{{ str($appointment->status)->replace('_', ' ')->title() }}</span>
                             </div>
                             <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
                                 <div>
                                     <dt class="text-xs text-gray-500 dark:text-gray-400">Date &amp; time</dt>
                                     <dd class="mt-0.5 text-gray-800 dark:text-gray-200">
-                                        {{ \Carbon\Carbon::parse($appointment['date'])->format('M j') }} ·
-                                        {{ \Carbon\Carbon::createFromFormat('H:i', $appointment['time'])->format('g:i A') }}
+                                        {{ $appointment->starts_at->format('M j') }} ·
+                                        {{ $appointment->starts_at->format('g:i A') }}
                                     </dd>
                                 </div>
                                 <div>
                                     <dt class="text-xs text-gray-500 dark:text-gray-400">Provider </dt>
-                                    <dd class="mt-0.5 text-gray-800 dark:text-gray-200">{{ $appointment['provider'] }}
+                                    <dd class="mt-0.5 text-gray-800 dark:text-gray-200">{{ $appointment->doctor->name }}
                                     </dd>
                                 </div>
                             </dl>
                             <div class="mt-3 flex justify-end gap-2 border-t border-gray-100 pt-2 dark:border-gray-700">
-                                <button wire:click="editAppointment({{ $appointment['id'] }})"
+                                <button wire:click="editAppointment({{ $appointment->id }})"
                                     class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/50">
                                     <i data-lucide="pencil" class="h-4 w-4"></i> Edit
                                 </button>
-                                <button wire:click="deleteAppointment({{ $appointment['id'] }})"
+                                <select aria-label="Change appointment status"
+                                    wire:change="changeAppointmentStatus({{ $appointment->id }}, $event.target.value)"
+                                    class="rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
+                                    <option value="">Change status</option>
+                                    <option value="confirmed">Confirm</option>
+                                    <option value="completed">Complete</option>
+                                    <option value="no_show">No-show</option>
+                                    <option value="cancelled">Cancel</option>
+                                </select>
+                                <button wire:click="deleteAppointment({{ $appointment->id }})"
                                     wire:confirm="Delete this appointment?"
                                     class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/50">
                                     <i data-lucide="trash-2" class="h-4 w-4"></i> Delete
@@ -333,41 +430,37 @@ new class extends Component {
                         <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                             @forelse ($this->paginatedAppointments as $appointment)
                                 @php
-                                    $statusClasses = match ($appointment['status']) {
-                                        'Checked in'
-                                            => 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
-                                        'In chair'
-                                            => 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
-                                        'Completed'
-                                            => 'bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300',
-                                        'Cancelled' => 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+                                    $statusClasses = match ($appointment->status) {
+                                        'confirmed' => 'bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300',
+                                        'completed' => 'bg-accent-100 text-accent-700 dark:bg-accent-900/30 dark:text-accent-300',
+                                        'cancelled', 'no_show' => 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
                                         default => 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
                                     };
                                 @endphp
-                                <tr wire:key="appointment-{{ $appointment['id'] }}"
+                                <tr wire:key="appointment-{{ $appointment->id }}"
                                     class="transition hover:bg-gray-50 dark:hover:bg-gray-700/40">
                                     <td class="whitespace-nowrap px-6 py-4">
                                         <p class="text-sm font-medium text-gray-900 dark:text-white">
-                                            {{ \Carbon\Carbon::parse($appointment['date'])->format('M j, Y') }}</p>
+                                            {{ $appointment->starts_at->format('M j, Y') }}</p>
                                         <p class="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
-                                            {{ \Carbon\Carbon::createFromFormat('H:i', $appointment['time'])->format('g:i A') }}
+                                            {{ $appointment->starts_at->format('g:i A') }}
                                         </p>
                                     </td>
                                     <td
                                         class="whitespace-nowrap px-6 py-4 text-sm font-medium text-gray-900 dark:text-white">
-                                        {{ $appointment['patient'] }}</td>
+                                        {{ $appointment->patient->full_name }}</td>
                                     <td class="px-6 py-4 text-sm text-gray-600 dark:text-gray-300">
-                                        {{ $appointment['treatment'] }}</td>
+                                        {{ $appointment->service->name }}</td>
                                     <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-600 dark:text-gray-300">
-                                        {{ $appointment['provider'] }}</td>
+                                        {{ $appointment->doctor->name }}</td>
                                     <td class="whitespace-nowrap px-6 py-4"><span
-                                            class="rounded-full px-2.5 py-1 text-xs font-medium {{ $statusClasses }}">{{ $appointment['status'] }}</span>
+                                            class="rounded-full px-2.5 py-1 text-xs font-medium {{ $statusClasses }}">{{ str($appointment->status)->replace('_', ' ')->title() }}</span>
                                     </td>
                                     <td class="whitespace-nowrap px-6 py-4">
                                         <div class="flex justify-end gap-1">
-                                            <button wire:click="editAppointment({{ $appointment['id'] }})"
+                                            <button wire:click="editAppointment({{ $appointment->id }})"
                                                 title="Edit appointment"
-                                                aria-label="Edit appointment for {{ $appointment['patient'] }}"
+                                                aria-label="Edit appointment for {{ $appointment->patient->full_name }}"
                                                 class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300">
                                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none"
                                                     viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"
@@ -377,9 +470,18 @@ new class extends Component {
                                                 </svg>
 
                                             </button>
-                                            <button wire:click="deleteAppointment({{ $appointment['id'] }})"
+                                            <select aria-label="Change appointment status"
+                                                wire:change="changeAppointmentStatus({{ $appointment->id }}, $event.target.value)"
+                                                class="max-w-32 rounded-md border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
+                                                <option value="">Status</option>
+                                                <option value="confirmed">Confirm</option>
+                                                <option value="completed">Complete</option>
+                                                <option value="no_show">No-show</option>
+                                                <option value="cancelled">Cancel</option>
+                                            </select>
+                                            <button wire:click="deleteAppointment({{ $appointment->id }})"
                                                 wire:confirm="Delete this appointment?" title="Delete appointment"
-                                                aria-label="Delete appointment for {{ $appointment['patient'] }}"
+                                                aria-label="Delete appointment for {{ $appointment->patient->full_name }}"
                                                 class="rounded-md p-2 text-gray-500 transition hover:bg-red-50 hover:text-red-700 dark:text-gray-400 dark:hover:bg-red-950/50 dark:hover:text-red-300">
                                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none"
                                                     viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"
@@ -399,8 +501,7 @@ new class extends Component {
                                         <i data-lucide="calendar-x" class="mx-auto h-8 w-8 text-gray-400"></i>
                                         <p class="mt-2 text-sm font-medium text-gray-900 dark:text-white">No
                                             appointments found</p>
-                                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Try another search or
-                                            create a new appointment.</p>
+                                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Try another search or create a new appointment.</p>
                                     </td>
                                 </tr>
                             @endforelse
@@ -455,14 +556,61 @@ new class extends Component {
                 </div>
 
                 <form wire:submit="saveAppointment" class="space-y-4">
-                    <div>
-                        <label for="patient"
+                    <div class="relative">
+                        <label for="patientSearch"
                             class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Patient</label>
-                        <input id="patient" wire:model="patient" type="text"
+                        <input id="patientSearch" wire:model.live.debounce.300ms="patientSearch" type="search"
+                            autocomplete="off" placeholder="Search by name or phone"
                             class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                        @error('patient')
+                        @error('patient_id')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror
+                        @if ($patientId === null && trim($patientSearch) !== '')
+                            <ul
+                                class="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-800">
+                                @forelse ($this->patientOptions as $patientOption)
+                                    <li wire:key="patient-option-{{ $patientOption->id }}">
+                                        <button type="button" wire:click="selectPatient({{ $patientOption->id }})"
+                                            class="w-full px-3 py-2 text-left text-sm hover:bg-primary-50 dark:hover:bg-primary-950/40">
+                                            <span class="font-medium text-gray-900 dark:text-white">{{ $patientOption->full_name }}</span>
+                                            <span class="ml-2 text-gray-500 dark:text-gray-400">{{ $patientOption->phone }}</span>
+                                        </button>
+                                    </li>
+                                @empty
+                                    <li class="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">No patients found.</li>
+                                @endforelse
+                            </ul>
+                        @endif
+                    </div>
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                            <label for="serviceId"
+                                class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Service</label>
+                            <select id="serviceId" wire:model.live="serviceId"
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                                <option value="">Choose a service</option>
+                                @foreach ($this->serviceOptions as $serviceOption)
+                                    <option value="{{ $serviceOption['id'] }}">{{ $serviceOption['name'] }}</option>
+                                @endforeach
+                            </select>
+                            @error('service_id')
+                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        <div>
+                            <label for="doctorId"
+                                class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Doctor</label>
+                            <select id="doctorId" wire:model="doctorId" @disabled($serviceId === '')
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                                <option value="">Choose a doctor</option>
+                                @foreach ($this->doctorOptions as $doctorOption)
+                                    <option value="{{ $doctorOption->id }}">{{ $doctorOption->name }} — {{ $doctorOption->specialty }}</option>
+                                @endforeach
+                            </select>
+                            @error('doctor_id')
+                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
                     </div>
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
@@ -470,7 +618,7 @@ new class extends Component {
                                 class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Date</label>
                             <input id="appointmentDate" wire:model="appointmentDate" type="date"
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                            @error('appointmentDate')
+                            @error('appointment_date')
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
@@ -479,42 +627,32 @@ new class extends Component {
                                 class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Time</label>
                             <input id="appointmentTime" wire:model="appointmentTime" type="time"
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                            @error('appointmentTime')
+                            @error('appointment_time')
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
-                    </div>
-                    <div>
-                        <label for="treatment"
-                            class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Treatment</label>
-                        <input id="treatment" wire:model="treatment" type="text"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                        @error('treatment')
-                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                        @enderror
                     </div>
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
-                            <label for="provider"
-                                class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Provider</label>
-                            <input id="provider" wire:model="provider" type="text"
+                            <label for="source"
+                                class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Source</label>
+                            <select id="source" wire:model="source"
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                            @error('provider')
+                                <option value="phone">Phone</option>
+                                <option value="walk_in">Walk-in</option>
+                                <option value="online">Online</option>
+                                <option value="other">Other</option>
+                            </select>
+                            @error('source')
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
                         <div>
-                            <label for="status"
-                                class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Status</label>
-                            <select id="status" wire:model="status"
-                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                                <option>Confirmed</option>
-                                <option>Checked in</option>
-                                <option>In chair</option>
-                                <option>Completed</option>
-                                <option>Cancelled</option>
-                            </select>
-                            @error('status')
+                            <label for="notes"
+                                class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Notes</label>
+                            <textarea id="notes" wire:model="notes" rows="2"
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white"></textarea>
+                            @error('notes')
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
@@ -523,9 +661,40 @@ new class extends Component {
                         <button type="button" wire:click="closeForm"
                             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">Cancel</button>
                         <button type="submit"
-                            class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">
+                            wire:loading.attr="disabled"
+                            class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
                             <i data-lucide="check" class="h-4 w-4"></i>
-                            {{ $editingId ? 'Save changes' : 'Create appointment' }}
+                            <span wire:loading.remove wire:target="saveAppointment">{{ $editingId ? 'Save changes' : 'Create appointment' }}</span>
+                            <span wire:loading wire:target="saveAppointment">Saving…</span>
+                        </button>
+                    </div>
+                </form>
+            </section>
+        </div>
+    @endif
+
+    @if ($showCancelForm)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4"
+            wire:click.self="closeCancelForm" role="dialog" aria-modal="true" aria-labelledby="cancel-appointment-title">
+            <section class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800">
+                <h2 id="cancel-appointment-title" class="text-lg font-semibold text-gray-900 dark:text-white">Cancel appointment</h2>
+                <form wire:submit="confirmCancellation" class="mt-4 space-y-4">
+                    <div>
+                        <label for="cancellationReason"
+                            class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Cancellation reason</label>
+                        <textarea id="cancellationReason" wire:model="cancellationReason" rows="3"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white"></textarea>
+                        @error('cancellationReason')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <div class="flex justify-end gap-3">
+                        <button type="button" wire:click="closeCancelForm"
+                            class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200">Keep appointment</button>
+                        <button type="submit" wire:loading.attr="disabled"
+                            class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
+                            <span wire:loading.remove wire:target="confirmCancellation">Confirm cancellation</span>
+                            <span wire:loading wire:target="confirmCancellation">Saving…</span>
                         </button>
                     </div>
                 </form>

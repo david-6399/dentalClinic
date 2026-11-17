@@ -6,6 +6,7 @@ use App\Models\Doctor;
 use App\Models\Service;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +26,29 @@ class CatalogService
             ->orderBy('sort_order')
             ->orderBy('name')
             ->paginate(max(1, (int) ($filters['per_page'] ?? 10)));
+    }
+
+    public function optionsForSelect(): array
+    {
+        return Service::query()
+            ->active()
+            ->with([
+                'doctors' => fn (BelongsToMany $query) => $query
+                    ->active()
+                    ->select('doctors.id'),
+            ])
+            ->orderBy('sort_order')
+            ->get(['id', 'name', 'duration_minutes', 'price', 'sort_order'])
+            ->map(fn (Service $service): array => [
+                'id' => $service->id,
+                'name' => $service->name,
+                'duration_minutes' => $service->duration_minutes,
+                'formatted_price' => $service->price === null
+                    ? __('Sur devis')
+                    : number_format($service->price, 0, ',', ' ').' DA',
+                'doctor_ids' => $service->doctors->modelKeys(),
+            ])
+            ->all();
     }
 
     public function doctorsForForm(?int $serviceId = null): Collection

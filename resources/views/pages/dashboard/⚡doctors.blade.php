@@ -329,6 +329,7 @@ new class extends Component {
                         <p class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">No doctors match your
                             search.</p>
                     @endforelse
+                    
                 </div>
 
                 <div class="hidden overflow-x-auto md:block" wire:loading.class="opacity-50"
@@ -407,11 +408,14 @@ new class extends Component {
                                         </div>
                                     </td>
                                 </tr>
+                           
                             @empty
                                 <tr>
-                                    <td colspan="7"
-                                        class="px-6 py-12 text-center text-sm text-gray-500 dark:text-gray-400">No
-                                        doctors match your search.</td>
+                                    <td colspan="6" class="px-6 py-12 text-center">
+                                        <i data-lucide="user-round-plus" class="mx-auto h-8 w-8 text-gray-400"></i>
+                                        <p class="mt-2 text-sm font-medium text-gray-900 dark:text-white">No doctors match your search.</p>
+                                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Try another search or create a new Doctor.</p>
+                                    </td>
                                 </tr>
                             @endforelse
                         </tbody>

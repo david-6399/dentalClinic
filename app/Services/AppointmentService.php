@@ -1,0 +1,123 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Appointment;
+use App\Models\Doctor;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+
+class AppointmentService
+{
+    public function __construct(private readonly AvailabilityService $availability) {}
+
+    public function paginate(array $filters = []): LengthAwarePaginator
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
+        $status = $filters['status'] ?? null;
+
+        return Appointment::query()
+            ->with(['patient', 'doctor', 'service'])
+            ->when($search !== '', fn (Builder $query) => $query->search($search))
+            ->when($status !== null && $status !== '', fn (Builder $query) => $query->where('status', $status))
+            ->orderBy('starts_at')
+            ->paginate(max(1, (int) ($filters['per_page'] ?? 10)));
+    }
+
+    public function find(int $id): Appointment
+    {
+        return Appointment::query()->with(['patient', 'doctor', 'service'])->findOrFail($id);
+    }
+
+    public function create(array $data): Appointment
+    {
+        return DB::transaction(function () use ($data): Appointment {
+            $startsAt = $this->startsAt($data);
+            Doctor::query()->lockForUpdate()->findOrFail($data['doctor_id']);
+            $this->assertDoctorProvidesService((int) $data['doctor_id'], (int) $data['service_id']);
+            $this->availability->assertAvailable((int) $data['doctor_id'], (int) $data['service_id'], $startsAt);
+
+            return Appointment::query()->create([
+                'patient_id' => $data['patient_id'],
+                'doctor_id' => $data['doctor_id'],
+                'service_id' => $data['service_id'],
+                'starts_at' => $startsAt,
+                'source' => $data['source'],
+                'notes' => $data['notes'] ?? null,
+                'status' => 'confirmed',
+            ])->load(['patient', 'doctor', 'service']);
+        });
+    }
+
+    public function update(Appointment $appointment, array $data): Appointment
+    {
+        return DB::transaction(function () use ($appointment, $data): Appointment {
+            $startsAt = $this->startsAt($data);
+            Doctor::query()->lockForUpdate()->findOrFail($data['doctor_id']);
+            $this->assertDoctorProvidesService((int) $data['doctor_id'], (int) $data['service_id']);
+            $this->availability->assertAvailable(
+                (int) $data['doctor_id'],
+                (int) $data['service_id'],
+                $startsAt,
+                $appointment->id,
+            );
+
+            $appointment->fill([
+                'patient_id' => $data['patient_id'],
+                'doctor_id' => $data['doctor_id'],
+                'service_id' => $data['service_id'],
+                'starts_at' => $startsAt,
+                'source' => $data['source'],
+                'notes' => $data['notes'] ?? null,
+            ]);
+            $appointment->save();
+
+            return $appointment->load(['patient', 'doctor', 'service']);
+        });
+    }
+
+    public function changeStatus(Appointment $appointment, string $status, ?string $reason = null): Appointment
+    {
+        if (! in_array($status, ['confirmed', 'completed', 'cancelled', 'no_show'], true)) {
+            throw new InvalidArgumentException('Unsupported appointment status.');
+        }
+
+        if ($status === 'cancelled' && trim((string) $reason) === '') {
+            throw new InvalidArgumentException('A cancellation reason is required.');
+        }
+
+        $appointment->status = $status;
+        $appointment->cancellation_reason = $status === 'cancelled' ? trim((string) $reason) : null;
+        $appointment->save();
+
+        return $appointment->fresh(['patient', 'doctor', 'service']);
+    }
+
+    public function delete(Appointment $appointment): bool
+    {
+        return (bool) $appointment->delete();
+    }
+
+    private function startsAt(array $data): Carbon
+    {
+        return Carbon::createFromFormat(
+            'Y-m-d H:i',
+            $data['appointment_date'].' '.$data['appointment_time'],
+        );
+    }
+
+    private function assertDoctorProvidesService(int $doctorId, int $serviceId): void
+    {
+        $providesService = Doctor::query()
+            ->whereKey($doctorId)
+            ->whereHas('services', fn (Builder $query) => $query->whereKey($serviceId)->where('services.is_active', true))
+            ->exists();
+
+        if (! $providesService) {
+            throw new InvalidArgumentException(__('Ce praticien ne propose pas ce soin.'));
+        }
+    }
+}

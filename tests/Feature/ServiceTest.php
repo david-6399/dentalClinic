@@ -4,6 +4,7 @@ use App\Http\Requests\StoreServiceRequest;
 use App\Models\Doctor;
 use App\Models\Service;
 use App\Services\CatalogService;
+use App\Services\DoctorService;
 use Database\Seeders\ServiceSeeder;
 use Illuminate\Support\Facades\Validator;
 
@@ -106,4 +107,53 @@ it('seeds eight services, each attached to one to three seeded doctors', functio
         ->and(Service::query()->withCount('doctors')->get()->every(
             fn (Service $service): bool => $service->doctors_count >= 1 && $service->doctors_count <= 3,
         ))->toBeTrue();
+});
+
+it('provides active service select options with only active doctor ids', function () {
+    $activeDoctor = Doctor::factory()->create(['name' => 'Dr. Active']);
+    $inactiveDoctor = Doctor::factory()->inactive()->create(['name' => 'Dr. Inactive']);
+    $activeService = Service::factory()->create([
+        'name' => 'Consultation',
+        'duration_minutes' => 20,
+        'price' => 3000,
+        'sort_order' => 1,
+        'is_active' => true,
+    ]);
+    $activeService->doctors()->attach([$activeDoctor->id, $inactiveDoctor->id]);
+
+    $inactiveService = Service::factory()->inactive()->create([
+        'name' => 'Ancien soin',
+        'sort_order' => 2,
+    ]);
+    $inactiveService->doctors()->attach($activeDoctor);
+
+    $options = app(CatalogService::class)->optionsForSelect();
+
+    expect($options)->toHaveCount(1)
+        ->and($options[0])->toMatchArray([
+            'id' => $activeService->id,
+            'name' => 'Consultation',
+            'duration_minutes' => 20,
+            'formatted_price' => '3 000 DA',
+            'doctor_ids' => [$activeDoctor->id],
+        ]);
+});
+
+it('filters doctor select options by service and excludes inactive doctors', function () {
+    $selectedActiveDoctor = Doctor::factory()->create([
+        'name' => 'Dr. Associated',
+        'specialty' => 'Orthodontiste',
+    ]);
+    $otherActiveDoctor = Doctor::factory()->create(['name' => 'Dr. Other']);
+    $inactiveDoctor = Doctor::factory()->inactive()->create(['name' => 'Dr. Inactive']);
+    $service = Service::factory()->create(['is_active' => true]);
+    $service->doctors()->attach([$selectedActiveDoctor->id, $inactiveDoctor->id]);
+
+    $options = app(DoctorService::class)->optionsForSelect($service->id);
+
+    expect($options->modelKeys())->toBe([$selectedActiveDoctor->id])
+        ->and($options->first()->name)->toBe('Dr. Associated')
+        ->and($options->first()->specialty)->toBe('Orthodontiste')
+        ->and($options->pluck('id'))->not->toContain($otherActiveDoctor->id)
+        ->and($options->pluck('id'))->not->toContain($inactiveDoctor->id);
 });
