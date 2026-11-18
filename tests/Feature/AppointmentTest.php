@@ -6,6 +6,9 @@ use App\Models\Doctor;
 use App\Models\Patient;
 use App\Models\Service;
 use App\Services\AppointmentService;
+use App\Services\AvailabilityService;
+use App\Services\DoctorService;
+use Carbon\Carbon;
 use Livewire\Livewire;
 
 function appointmentTestData(Patient $patient, Doctor $doctor, Service $service, array $overrides = []): array
@@ -24,7 +27,7 @@ function appointmentTestData(Patient $patient, Doctor $doctor, Service $service,
 
 function appointmentTestSetup(): array
 {
-    $doctor = Doctor::factory()->create();
+    $doctor = Doctor::factory()->withSchedules()->create();
     $patient = Patient::factory()->create();
     $service = Service::factory()->create(['duration_minutes' => 45]);
     $service->doctors()->attach($doctor);
@@ -89,7 +92,7 @@ it('renders persistent appointments and creates them from the existing page', fu
         ->set('serviceId', (string) $service->id)
         ->set('doctorId', (string) $doctor->id)
         ->set('appointmentDate', '2026-12-01')
-        ->set('appointmentTime', '10:00')
+        ->call('selectAppointmentTime', '10:00')
         ->set('source', 'walk_in')
         ->assertSet('serviceId', (string) $service->id)
         ->assertSet('doctorId', (string) $doctor->id)
@@ -109,8 +112,8 @@ it('renders persistent appointments and creates them from the existing page', fu
 
 it('edits an appointment from the same page and resets doctor selection when service changes', function () {
     [$patient, $doctor, $service] = appointmentTestSetup();
-    $otherDoctor = Doctor::factory()->create();
-    $otherService = Service::factory()->create();
+    $otherDoctor = Doctor::factory()->withSchedules()->create();
+    $otherService = Service::factory()->create(['duration_minutes' => 30]);
     $otherService->doctors()->attach($otherDoctor);
     $appointment = app(AppointmentService::class)->create(appointmentTestData($patient, $doctor, $service));
 
@@ -128,9 +131,133 @@ it('edits an appointment from the same page and resets doctor selection when ser
         ->assertHasNoErrors()
         ->assertSet('showForm', false);
 
-    expect($appointment->fresh()->starts_at->format('H:i'))->toBe('11:00')
+    expect($appointment->fresh()->starts_at->copy()->setTimezone('Africa/Algiers')->format('H:i'))->toBe('11:00')
         ->and($appointment->fresh()->doctor_id)->toBe($otherDoctor->id)
         ->and($appointment->fresh()->notes)->toBe('Updated note');
+});
+
+it('resets the selected slot when the service, doctor or date changes', function () {
+    [, $doctor, $service] = appointmentTestSetup();
+    $otherDoctor = Doctor::factory()->withSchedules()->create();
+    $service->doctors()->attach($otherDoctor);
+    $otherService = Service::factory()->create();
+    $otherService->doctors()->attach($otherDoctor);
+
+    Livewire::test('pages::dashboard.appointement')
+        ->call('openCreateForm')
+        ->set('serviceId', (string) $service->id)
+        ->set('doctorId', (string) $doctor->id)
+        ->set('appointmentDate', '2026-12-01')
+        ->call('selectAppointmentTime', '09:00')
+        ->assertSet('appointmentTime', '09:00')
+        ->set('appointmentDate', '2026-12-02')
+        ->assertSet('appointmentTime', '')
+        ->call('selectAppointmentTime', '09:00')
+        ->set('doctorId', (string) $otherDoctor->id)
+        ->assertSet('appointmentTime', '')
+        ->call('selectAppointmentTime', '09:00')
+        ->set('serviceId', (string) $otherService->id)
+        ->assertSet('doctorId', '')
+        ->assertSet('appointmentTime', '');
+});
+
+it('offers slots inside schedule blocks but not through the lunch gap or past block end', function () {
+    [$patient, $doctor, $service] = appointmentTestSetup();
+
+    $slots = app(AvailabilityService::class)->getAvailableSlots(
+        $doctor,
+        $service,
+        Carbon::parse('2026-12-01', 'Africa/Algiers'),
+    );
+
+    expect($slots)->toContain('09:00', '11:15', '13:00', '16:15')
+        ->and($slots)->not->toContain('11:30', '12:00', '12:45', '16:30');
+});
+
+it('does not offer a service that cannot fit in the remaining schedule block', function () {
+    $doctor = Doctor::factory()->create();
+    app(DoctorService::class)->syncSchedules($doctor, [
+        ['weekday' => 2, 'start_time' => '09:00', 'end_time' => '10:00'],
+    ]);
+    $service = Service::factory()->create(['duration_minutes' => 75]);
+
+    expect(app(AvailabilityService::class)->getAvailableSlots(
+        $doctor,
+        $service,
+        Carbon::parse('2026-12-01', 'Africa/Algiers'),
+    ))->toBe([]);
+});
+
+it('does not offer slots in the past in the Algiers timezone', function () {
+    [$patient, $doctor, $service] = appointmentTestSetup();
+    Carbon::setTestNow(Carbon::parse('2026-12-01 10:00:00', 'Africa/Algiers'));
+
+    try {
+        $slots = app(AvailabilityService::class)->getAvailableSlots(
+            $doctor,
+            $service,
+            Carbon::parse('2026-12-01', 'Africa/Algiers'),
+        );
+    } finally {
+        Carbon::setTestNow();
+    }
+
+    expect($slots)->not->toContain('09:00', '09:15', '09:30', '09:45')
+        ->and($slots)->toContain('10:00');
+});
+
+it('removes booked slots and makes them available again after cancellation', function () {
+    [$patient, $doctor, $service] = appointmentTestSetup();
+    $appointments = app(AppointmentService::class);
+    $appointment = $appointments->create(appointmentTestData($patient, $doctor, $service));
+    $availability = app(AvailabilityService::class);
+    $date = Carbon::parse('2026-12-01', 'Africa/Algiers');
+
+    expect($availability->getAvailableSlots($doctor, $service, $date))->not->toContain('09:00');
+
+    $appointments->changeStatus($appointment, 'cancelled', 'Patient requested cancellation.');
+
+    expect($availability->getAvailableSlots($doctor, $service, $date))->toContain('09:00');
+});
+
+it('rejects booking outside the doctors schedule', function () {
+    [$patient, $doctor, $service] = appointmentTestSetup();
+
+    expect(fn () => app(AppointmentService::class)->create(
+        appointmentTestData($patient, $doctor, $service, ['appointment_time' => '12:00']),
+    ))->toThrow(DomainException::class, $doctor->name.' does not work at this time.');
+});
+
+it('rejects moving an appointment outside the doctors schedule', function () {
+    [$patient, $doctor, $service] = appointmentTestSetup();
+    $appointments = app(AppointmentService::class);
+    $appointment = $appointments->create(appointmentTestData($patient, $doctor, $service));
+
+    expect(fn () => $appointments->update(
+        $appointment,
+        appointmentTestData($patient, $doctor, $service, ['appointment_time' => '12:00']),
+    ))->toThrow(DomainException::class, $doctor->name.' does not work at this time.');
+});
+
+it('keeps an existing appointment visible and editable after its schedule changes', function () {
+    [$patient, $doctor, $service] = appointmentTestSetup();
+    $appointments = app(AppointmentService::class);
+    $appointment = $appointments->create(appointmentTestData($patient, $doctor, $service));
+    app(DoctorService::class)->syncSchedules($doctor, [
+        ['weekday' => 2, 'start_time' => '10:00', 'end_time' => '12:00'],
+    ]);
+
+    Livewire::test('pages::dashboard.appointement')
+        ->assertSee($patient->full_name)
+        ->assertSee('Outside working hours')
+        ->call('editAppointment', $appointment->id)
+        ->assertSet('editingOutsideSchedule', true)
+        ->set('notes', 'Updated without moving the appointment')
+        ->call('saveAppointment')
+        ->assertHasNoErrors();
+
+    expect($appointments->find($appointment->id)->notes)->toBe('Updated without moving the appointment')
+        ->and($appointments->paginate()->total())->toBe(1);
 });
 
 it('requires a cancellation reason in the page workflow', function () {

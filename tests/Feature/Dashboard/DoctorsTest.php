@@ -1,7 +1,11 @@
 <?php
 
+use App\Enums\Weekday;
 use App\Livewire\Forms\DoctorForm;
+use App\Models\Appointment;
 use App\Models\Doctor;
+use App\Models\Patient;
+use App\Models\Service;
 use App\Services\DoctorService;
 use Database\Seeders\DoctorSeeder;
 use Database\Seeders\RoleSeeder;
@@ -22,6 +26,10 @@ it('lists seeded doctors', function () {
         ->assertSee('Dr. Amel Bensaid')
         ->assertSee('Dr. Karim Haddad')
         ->assertSee('Dr. Lila Messaoudi');
+
+    expect(Doctor::query()->where('email', 'amel.bensaid@clinic.test')->firstOrFail()->schedules)->toHaveCount(10)
+        ->and(Doctor::query()->where('email', 'karim.haddad@clinic.test')->firstOrFail()->schedules)->toHaveCount(10)
+        ->and(Doctor::query()->where('email', 'lila.messaoudi@clinic.test')->firstOrFail()->schedules->first()->weekday)->toBe(Weekday::saturday);
 });
 
 it('filters doctors by search', function () {
@@ -63,6 +71,48 @@ it('validates required fields when creating a doctor', function () {
             'form.name' => 'required',
             'form.specialty' => 'required',
         ]);
+});
+
+it('shows overlap errors on the schedule block that conflicts', function () {
+    Livewire::test('pages::dashboard.doctors')
+        ->call('openCreateForm')
+        ->set('form.name', 'Dr. Overlap')
+        ->set('form.specialty', 'Orthodontiste')
+        ->set('form.schedules.1.start_time', '11:00')
+        ->call('saveDoctor')
+        ->assertHasErrors(['form.schedules.0.start_time'])
+        ->assertSee('Sunday: 09:00-12:00 overlaps 11:00-17:00');
+});
+
+it('edits working hours in the existing doctor form', function () {
+    $doctor = Doctor::factory()->withSchedules()->create();
+
+    Livewire::test('pages::dashboard.doctors')
+        ->call('editDoctor', $doctor->id)
+        ->assertSet('form.schedules.0.weekday', 0)
+        ->assertSee('Working hours')
+        ->set('form.schedules.0.start_time', '08:30')
+        ->call('saveDoctor')
+        ->assertHasNoErrors();
+
+    expect($doctor->schedules()->where('weekday', 0)->first()->start_time)->toStartWith('08:30');
+});
+
+it('copies working hours to working days and shows the schedule summary in the doctor list', function () {
+    $doctor = Doctor::factory()->withSchedules()->create();
+
+    Livewire::test('pages::dashboard.doctors')
+        ->assertSee('Sun-Thu 09:00-17:00')
+        ->call('editDoctor', $doctor->id)
+        ->set('form.schedules.0.start_time', '08:00')
+        ->call('copyFirstWorkingDaySchedule')
+        ->assertSet('form.schedules.2.start_time', '08:00')
+        ->call('toggleScheduleDay', 5)
+        ->assertSet('form.schedules.10.weekday', 5)
+        ->call('addScheduleBlock', 5)
+        ->assertSet('form.schedules.12.weekday', 5)
+        ->call('removeScheduleBlock', 12)
+        ->assertCount('form.schedules', 12);
 });
 
 it('rejects invalid language codes', function () {
@@ -152,13 +202,68 @@ it('updates an existing doctor', function () {
         ->and($doctor->fresh()->is_active)->toBeFalse();
 });
 
-it('soft deletes a doctor', function () {
+it('archives a doctor through the confirmation modal', function () {
     $doctor = Doctor::factory()->create();
 
     Livewire::test('pages::dashboard.doctors')
-        ->call('deleteDoctor', $doctor->id);
+        ->call('askToDelete', $doctor->id)
+        ->assertSet('showDeleteConfirmation', true)
+        ->assertSee('Archive')
+        ->assertSee('Delete permanently')
+        ->call('deleteDoctor')
+        ->assertSet('showDeleteConfirmation', false)
+        ->assertDispatched('doctor-notification', message: 'Doctor archived');
 
     $this->assertSoftDeleted('doctors', ['id' => $doctor->id]);
+    expect(Doctor::query()->find($doctor->id))->toBeNull()
+        ->and(Doctor::withTrashed()->findOrFail($doctor->id)->is_active)->toBeFalse();
+});
+
+it('restores archived doctors from the archived filter', function () {
+    $doctor = Doctor::factory()->create();
+    $service = Service::factory()->create(['name' => 'Archived Doctor Service']);
+    $service->doctors()->attach($doctor);
+    Appointment::query()->create([
+        'patient_id' => Patient::factory()->create()->id,
+        'doctor_id' => $doctor->id,
+        'service_id' => $service->id,
+        'starts_at' => now()->addDay(),
+        'source' => 'phone',
+        'status' => 'confirmed',
+    ]);
+    app(DoctorService::class)->delete($doctor);
+
+    Livewire::test('pages::dashboard.doctors')
+        ->set('statusFilter', 'archived')
+        ->assertSee($doctor->name)
+        ->assertSee('Deleted on')
+        ->assertSee($service->name)
+        ->assertSee('Appointments')
+        ->assertSee('1')
+        ->call('restoreDoctor', $doctor->id)
+        ->assertDispatched('doctor-notification', message: 'Doctor restored and set to active');
+
+    expect($doctor->fresh()->is_active)->toBeTrue();
+});
+
+it('shows permanent deletion refusal inside the doctor confirmation modal', function () {
+    $doctor = Doctor::factory()->create();
+    Appointment::query()->create([
+        'patient_id' => Patient::factory()->create()->id,
+        'doctor_id' => $doctor->id,
+        'service_id' => Service::factory()->create()->id,
+        'starts_at' => now()->addDay(),
+        'source' => 'phone',
+        'status' => 'confirmed',
+    ]);
+
+    Livewire::test('pages::dashboard.doctors')
+        ->call('askToDelete', $doctor->id)
+        ->call('forceDeleteDoctor')
+        ->assertSet('showDeleteConfirmation', true)
+        ->assertSee('This doctor has appointment history and cannot be permanently deleted.');
+
+    expect($doctor->fresh())->not->toBeNull();
 });
 
 it('shows database-backed statistics', function () {

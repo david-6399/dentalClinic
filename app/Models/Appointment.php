@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 
 class Appointment extends Model
 {
@@ -61,5 +63,28 @@ class Appointment extends Model
                 ->orWhereHas('doctor', fn (Builder $doctors) => $doctors->where('name', 'like', "%{$term}%"))
                 ->orWhereHas('service', fn (Builder $services) => $services->where('name', 'like', "%{$term}%"));
         });
+    }
+
+    public function scopeOverlapping(Builder $query, CarbonInterface $startsAt, CarbonInterface $endsAt): Builder
+    {
+        $driver = DB::connection()->getDriverName();
+        $appointmentEnd = match ($driver) {
+            'sqlite' => "datetime(appointments.starts_at, '+' || services.duration_minutes || ' minutes')",
+            'mysql', 'mariadb' => 'DATE_ADD(appointments.starts_at, INTERVAL services.duration_minutes MINUTE)',
+            'pgsql' => "appointments.starts_at + (services.duration_minutes * interval '1 minute')",
+            default => throw new \LogicException("Appointment overlap checks are not supported for the [{$driver}] database driver."),
+        };
+
+        return $query
+            ->whereNotIn('appointments.status', ['cancelled', 'no_show'])
+            ->where('appointments.starts_at', '<', $endsAt->copy()->utc()->format('Y-m-d H:i:s'))
+            ->whereExists(fn ($services) => $services
+                ->selectRaw('1')
+                ->from('services')
+                ->whereColumn('services.id', 'appointments.service_id')
+                ->whereRaw(
+                    "{$appointmentEnd} > ?",
+                    [$startsAt->copy()->utc()->format('Y-m-d H:i:s')],
+                ));
     }
 }

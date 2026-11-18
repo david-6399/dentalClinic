@@ -256,8 +256,13 @@ new class extends Component
                                 <div class="mt-3 flex flex-wrap gap-1">
                                     @foreach ($service->doctors as $doctor)
                                         <span wire:key="service-{{ $service->id }}-doctor-{{ $doctor->id }}"
-                                            class="rounded-full bg-accent-50 px-2 py-1 text-xs font-medium text-accent-700 dark:bg-accent-900/30 dark:text-accent-200">
+                                            class="rounded-full px-2 py-1 text-xs font-medium {{ $doctor->trashed() || ! $doctor->is_active ? 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300' : 'bg-accent-50 text-accent-700 dark:bg-accent-900/30 dark:text-accent-200' }}">
                                             {{ $doctor->name }}
+                                            @if ($doctor->trashed())
+                                                <span>{{ __('Archived') }}</span>
+                                            @elseif (! $doctor->is_active)
+                                                <span>{{ __('Inactive') }}</span>
+                                            @endif
                                         </span>
                                     @endforeach
                                 </div>
@@ -325,8 +330,13 @@ new class extends Component
                                             <div class="flex max-w-sm flex-wrap gap-1">
                                                 @foreach ($service->doctors as $doctor)
                                                     <span wire:key="service-{{ $service->id }}-doctor-{{ $doctor->id }}"
-                                                        class="rounded-full bg-accent-50 px-2 py-1 text-xs font-medium text-accent-700 dark:bg-accent-900/30 dark:text-accent-200">
+                                                        class="rounded-full px-2 py-1 text-xs font-medium {{ $doctor->trashed() || ! $doctor->is_active ? 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300' : 'bg-accent-50 text-accent-700 dark:bg-accent-900/30 dark:text-accent-200' }}">
                                                         {{ $doctor->name }}
+                                                        @if ($doctor->trashed())
+                                                            <span>{{ __('Archived') }}</span>
+                                                        @elseif (! $doctor->is_active)
+                                                            <span>{{ __('Inactive') }}</span>
+                                                        @endif
                                                     </span>
                                                 @endforeach
                                             </div>
@@ -454,17 +464,20 @@ new class extends Component
                     </div>
                     <fieldset>
                         <legend class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                            {{ __('Praticiens actifs') }}
+                            {{ __('Praticiens actifs et liens existants') }}
                         </legend>
                         <div class="max-h-48 space-y-2 overflow-y-auto rounded-lg border border-gray-200 p-3 dark:border-gray-700">
                             @forelse ($this->formDoctors as $doctor)
                                 <label wire:key="form-doctor-{{ $doctor->id }}"
-                                    class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                                    class="flex items-center gap-2 text-sm {{ $doctor->is_active && ! $doctor->trashed() ? 'text-gray-700 dark:text-gray-200' : 'text-gray-400 dark:text-gray-500' }}">
                                     <input wire:model="form.doctor_ids" type="checkbox" value="{{ $doctor->id }}"
-                                        class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
+                                        @disabled(! $doctor->is_active || $doctor->trashed())
+                                        class="rounded border-gray-300 text-primary-600 focus:ring-primary-500 disabled:opacity-50">
                                     <span>{{ $doctor->name }}</span>
-                                    @if (! $doctor->is_active)
-                                        <span class="text-xs text-gray-500">{{ __('(inactif, déjà associé)') }}</span>
+                                    @if ($doctor->trashed())
+                                        <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500 dark:bg-gray-700 dark:text-gray-400">{{ __('Archived') }}</span>
+                                    @elseif (! $doctor->is_active)
+                                        <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500 dark:bg-gray-700 dark:text-gray-400">{{ __('Inactive') }}</span>
                                     @endif
                                 </label>
                             @empty

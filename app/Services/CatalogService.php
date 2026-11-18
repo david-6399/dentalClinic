@@ -20,7 +20,7 @@ class CatalogService
         $active = $filters['active'] ?? null;
 
         return Service::query()
-            ->with('doctors')
+            ->with(['doctors' => fn (BelongsToMany $doctors) => $doctors->withTrashed()])
             ->when($search !== '', fn (Builder $query) => $query->search($search))
             ->when($active !== null && $active !== '', fn (Builder $query) => $query->where('is_active', (bool) $active))
             ->orderBy('sort_order')
@@ -55,7 +55,9 @@ class CatalogService
     {
         return Doctor::withTrashed()
             ->where(function (Builder $query) use ($serviceId): void {
-                $query->where('is_active', true);
+                $query->where(function (Builder $active): void {
+                    $active->where('is_active', true)->whereNull('deleted_at');
+                });
 
                 if ($serviceId !== null) {
                     $query->orWhereHas('services', fn (Builder $services) => $services->whereKey($serviceId));
@@ -67,7 +69,9 @@ class CatalogService
 
     public function find(int $id): Service
     {
-        return Service::query()->with('doctors')->findOrFail($id);
+        return Service::query()
+            ->with(['doctors' => fn (BelongsToMany $doctors) => $doctors->withTrashed()])
+            ->findOrFail($id);
     }
 
     public function create(array $data): Service
@@ -81,14 +85,25 @@ class CatalogService
             $service = Service::query()->create($attributes);
             $service->doctors()->sync($doctorIds);
 
-            return $service->load('doctors');
+            return $service->load(['doctors' => fn (BelongsToMany $doctors) => $doctors->withTrashed()]);
         });
     }
 
     public function update(Service $service, array $data): Service
     {
         return DB::transaction(function () use ($service, $data): Service {
-            $doctorIds = $data['doctor_ids'];
+            $doctorIds = Doctor::query()
+                ->active()
+                ->whereKey($data['doctor_ids'])
+                ->pluck('doctors.id')
+                ->merge(
+                    $service->doctors()->withTrashed()->where(function (Builder $doctors): void {
+                        $doctors->where('is_active', false)->orWhereNotNull('doctors.deleted_at');
+                    })->pluck('doctors.id'),
+                )
+                ->unique()
+                ->values()
+                ->all();
             $attributes = Arr::except($data, ['doctor_ids']);
             $attributes['slug'] = $this->uniqueSlug($attributes['name'], $service);
 
@@ -96,7 +111,7 @@ class CatalogService
             $service->save();
             $service->doctors()->sync($doctorIds);
 
-            return $service->load('doctors');
+            return $service->load(['doctors' => fn (BelongsToMany $doctors) => $doctors->withTrashed()]);
         });
     }
 

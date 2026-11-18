@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\DoctorStatus;
+use App\Enums\Weekday;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -59,9 +61,65 @@ class Doctor extends Model implements HasMedia
         return $this->hasMany(Appointment::class);
     }
 
+    public function schedules(): HasMany
+    {
+        return $this->hasMany(DoctorSchedule::class)
+            ->orderBy('weekday')
+            ->orderBy('start_time');
+    }
+
+    public function worksOn(Weekday $weekday): bool
+    {
+        return $this->schedules()->where('weekday', $weekday->value)->exists();
+    }
+
+    public function scheduleSummary(): string
+    {
+        $schedules = $this->schedules;
+        $defaultWeekdays = range(Weekday::sunday->value, Weekday::thursday->value);
+
+        $matchesDefault = $schedules->count() === 10
+            && $schedules->groupBy(fn (DoctorSchedule $schedule) => $schedule->weekday->value)->count() === 5;
+
+        foreach ($defaultWeekdays as $weekday) {
+            $blocks = $schedules->where('weekday.value', $weekday)->values();
+            if ($blocks->count() !== 2
+                || substr($blocks[0]->start_time, 0, 5) !== '09:00'
+                || substr($blocks[0]->end_time, 0, 5) !== '12:00'
+                || substr($blocks[1]->start_time, 0, 5) !== '13:00'
+                || substr($blocks[1]->end_time, 0, 5) !== '17:00') {
+                $matchesDefault = false;
+                break;
+            }
+        }
+
+        return $matchesDefault
+            ? __('Sun-Thu 09:00-17:00')
+            : __('Custom');
+    }
+
     public function scopeActive(Builder $query): Builder
     {
-        return $query->where('is_active', true);
+        return $query->whereNull('doctors.deleted_at')->where('is_active', true);
+    }
+
+    public function scopeInactive(Builder $query): Builder
+    {
+        return $query->whereNull('doctors.deleted_at')->where('is_active', false);
+    }
+
+    public function scopeArchived(Builder $query): Builder
+    {
+        return $query->onlyTrashed();
+    }
+
+    public function scopeByStatus(Builder $query, DoctorStatus $status): Builder
+    {
+        return match ($status) {
+            DoctorStatus::active => $query->active(),
+            DoctorStatus::inactive => $query->inactive(),
+            DoctorStatus::archived => $query->archived(),
+        };
     }
 
     public function scopeSearch(Builder $query, ?string $term): Builder

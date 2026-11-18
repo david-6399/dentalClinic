@@ -49,6 +49,36 @@ it('updates a service by synchronizing added and removed doctors', function () {
         ->and($updated->price)->toBeNull();
 });
 
+it('preserves inactive and archived doctor links when updating a service', function () {
+    $activeDoctor = Doctor::factory()->create(['name' => 'Dr. Currently Active']);
+    $inactiveDoctor = Doctor::factory()->inactive()->create(['name' => 'Dr. Linked Inactive']);
+    $archivedDoctor = Doctor::factory()->create(['name' => 'Dr. Linked Archived']);
+    $unlinkedInactive = Doctor::factory()->inactive()->create(['name' => 'Dr. Not Linked']);
+    $service = Service::factory()->create();
+    $service->doctors()->attach([$activeDoctor->id, $inactiveDoctor->id, $archivedDoctor->id]);
+    app(DoctorService::class)->delete($archivedDoctor);
+
+    $formDoctors = app(CatalogService::class)->doctorsForForm($service->id);
+    expect($formDoctors->modelKeys())->toEqualCanonicalizing([
+        $activeDoctor->id,
+        $inactiveDoctor->id,
+        $archivedDoctor->id,
+    ])->not->toContain($unlinkedInactive->id);
+
+    $updated = app(CatalogService::class)->update($service, [
+        'name' => $service->name,
+        'duration_minutes' => $service->duration_minutes,
+        'price' => $service->price,
+        'doctor_ids' => [$activeDoctor->id],
+    ]);
+
+    expect($updated->doctors->modelKeys())->toEqualCanonicalizing([
+        $activeDoctor->id,
+        $inactiveDoctor->id,
+        $archivedDoctor->id,
+    ]);
+});
+
 it('requires at least one valid doctor when creating a service', function () {
     $validator = Validator::make([
         'name' => 'Consultation',
@@ -69,6 +99,23 @@ it('requires at least one valid doctor when creating a service', function () {
 
     expect($unknownDoctor->fails())->toBeTrue()
         ->and($unknownDoctor->errors()->has('doctor_ids.0'))->toBeTrue();
+});
+
+it('rejects inactive or archived doctor ids in service validation', function () {
+    $inactive = Doctor::factory()->inactive()->create();
+    $archived = Doctor::factory()->create();
+    app(DoctorService::class)->delete($archived);
+
+    foreach ([$inactive, $archived] as $doctor) {
+        $validator = Validator::make([
+            'name' => 'Consultation',
+            'duration_minutes' => 20,
+            'doctor_ids' => [$doctor->id],
+        ], (new StoreServiceRequest)->rules());
+
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->errors()->has('doctor_ids.0'))->toBeTrue();
+    }
 });
 
 it('searches services by name, slug, and description', function () {
@@ -146,8 +193,10 @@ it('filters doctor select options by service and excludes inactive doctors', fun
     ]);
     $otherActiveDoctor = Doctor::factory()->create(['name' => 'Dr. Other']);
     $inactiveDoctor = Doctor::factory()->inactive()->create(['name' => 'Dr. Inactive']);
+    $archivedDoctor = Doctor::factory()->create(['name' => 'Dr. Archived']);
     $service = Service::factory()->create(['is_active' => true]);
-    $service->doctors()->attach([$selectedActiveDoctor->id, $inactiveDoctor->id]);
+    $service->doctors()->attach([$selectedActiveDoctor->id, $inactiveDoctor->id, $archivedDoctor->id]);
+    app(DoctorService::class)->delete($archivedDoctor);
 
     $options = app(DoctorService::class)->optionsForSelect($service->id);
 
@@ -155,5 +204,6 @@ it('filters doctor select options by service and excludes inactive doctors', fun
         ->and($options->first()->name)->toBe('Dr. Associated')
         ->and($options->first()->specialty)->toBe('Orthodontiste')
         ->and($options->pluck('id'))->not->toContain($otherActiveDoctor->id)
-        ->and($options->pluck('id'))->not->toContain($inactiveDoctor->id);
+        ->and($options->pluck('id'))->not->toContain($inactiveDoctor->id)
+        ->and($options->pluck('id'))->not->toContain($archivedDoctor->id);
 });

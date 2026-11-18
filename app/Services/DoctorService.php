@@ -2,9 +2,14 @@
 
 namespace App\Services;
 
+use App\Enums\DoctorStatus;
+use App\Enums\Weekday;
 use App\Models\Doctor;
+use Carbon\Carbon;
+use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
@@ -30,12 +35,23 @@ class DoctorService
     public function paginate(array $filters = []): LengthAwarePaginator
     {
         $search = trim((string) ($filters['search'] ?? ''));
-        $active = $filters['active'] ?? null;
+        $status = $filters['status'] ?? DoctorStatus::active;
+        if (is_string($status)) {
+            $status = DoctorStatus::tryFrom($status) ?? DoctorStatus::active;
+        }
+        if (! $status instanceof DoctorStatus) {
+            $status = DoctorStatus::active;
+        }
 
         $query = Doctor::query()
-            ->with('media')
+            ->byStatus($status)
+            ->with([
+                'media',
+                'schedules',
+                'services' => fn (BelongsToMany $services) => $services->withTrashed(),
+            ])
+            ->withCount(['appointments' => fn (Builder $appointments) => $appointments->withTrashed()])
             ->when($search !== '', fn (Builder $builder) => $builder->search($search))
-            ->when($active !== null && $active !== '', fn (Builder $builder) => $builder->where('is_active', (bool) $active))
             ->orderBy('sort_order')
             ->orderBy('name');
 
@@ -53,8 +69,11 @@ class DoctorService
 
             $doctor = Doctor::query()->create($this->prepareData($data));
             $this->handlePhoto($doctor, $data);
+            if (array_key_exists('schedules', $data)) {
+                $this->syncSchedules($doctor, $data['schedules'] ?? []);
+            }
 
-            return $doctor->fresh();
+            return $doctor->fresh(['schedules']);
         });
     }
 
@@ -64,9 +83,51 @@ class DoctorService
             $doctor->fill($this->prepareData($data));
             $doctor->save();
             $this->handlePhoto($doctor, $data);
+            if (array_key_exists('schedules', $data)) {
+                $this->syncSchedules($doctor, $data['schedules'] ?? []);
+            }
 
-            return $doctor->fresh();
+            return $doctor->fresh(['schedules']);
         });
+    }
+
+    public function syncSchedules(Doctor $doctor, array $schedules): void
+    {
+        DB::transaction(function () use ($doctor, $schedules): void {
+            $doctor->schedules()->delete();
+            $doctor->schedules()->createMany(array_map(
+                fn (array $schedule): array => [
+                    'weekday' => (int) $schedule['weekday'],
+                    'start_time' => $schedule['start_time'],
+                    'end_time' => $schedule['end_time'],
+                ],
+                $schedules,
+            ));
+        });
+    }
+
+    public function isWithinSchedule(Doctor $doctor, Carbon $start, Carbon $end): bool
+    {
+        if ($end->lessThanOrEqualTo($start)) {
+            return false;
+        }
+
+        $startInAlgiers = $start->copy()->utc()->setTimezone('Africa/Algiers');
+        $endInAlgiers = $end->copy()->utc()->setTimezone('Africa/Algiers');
+
+        if (! $startInAlgiers->isSameDay($endInAlgiers)) {
+            return false;
+        }
+
+        $weekday = Weekday::from($startInAlgiers->dayOfWeek);
+
+        $schedules = $doctor->relationLoaded('schedules')
+            ? $doctor->schedules
+            : $doctor->schedules()->get();
+
+        return $schedules->contains(fn ($schedule): bool => $schedule->weekday->value === $weekday->value
+            && $schedule->start_time <= $startInAlgiers->format('H:i:s')
+            && $schedule->end_time >= $endInAlgiers->format('H:i:s'));
     }
 
     public function toggleActive(Doctor $doctor): Doctor
@@ -79,12 +140,44 @@ class DoctorService
 
     public function delete(Doctor $doctor): bool
     {
-        return (bool) $doctor->delete();
+        return DB::transaction(function () use ($doctor): bool {
+            $doctor->is_active = false;
+            $doctor->save();
+
+            return (bool) $doctor->delete();
+        });
+    }
+
+    public function restore(int $id): Doctor
+    {
+        return DB::transaction(function () use ($id): Doctor {
+            $doctor = Doctor::withTrashed()->findOrFail($id);
+            $doctor->restore();
+            $doctor->is_active = true;
+            $doctor->save();
+
+            return $doctor->fresh();
+        });
+    }
+
+    public function forceDelete(int $id): bool
+    {
+        return DB::transaction(function () use ($id): bool {
+            $doctor = Doctor::withTrashed()->findOrFail($id);
+
+            if ($doctor->appointments()->withTrashed()->exists()) {
+                throw new DomainException('This doctor has appointment history and cannot be permanently deleted.');
+            }
+
+            $doctor->services()->detach();
+
+            return (bool) $doctor->forceDelete();
+        });
     }
 
     protected function prepareData(array $data): array
     {
-        $allowed = Arr::except($data, ['photo', 'remove_photo']);
+        $allowed = Arr::except($data, ['photo', 'remove_photo', 'schedules']);
         $allowed['user_id'] = null;
 
         if (isset($allowed['languages']) && is_string($allowed['languages'])) {

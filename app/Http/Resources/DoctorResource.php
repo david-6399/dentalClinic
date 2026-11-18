@@ -35,6 +35,7 @@ class DoctorResource extends JsonResource
             'sort_order' => (int) $this->sort_order,
             'photo_url' => $this->photo_url,
             'photo_thumb_url' => $this->photo_thumb_url,
+            'schedules' => DoctorScheduleResource::collection($this->whenLoaded('schedules')),
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
         ];

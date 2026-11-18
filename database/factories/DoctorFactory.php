@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\Weekday;
 use App\Models\Doctor;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -52,5 +53,18 @@ class DoctorFactory extends Factory
     public function inactive(): static
     {
         return $this->state(fn () => ['is_active' => false]);
+    }
+
+    public function withSchedules(): static
+    {
+        return $this->afterCreating(function (Doctor $doctor): void {
+            $schedules = [];
+            foreach (range(Weekday::sunday->value, Weekday::thursday->value) as $weekday) {
+                $schedules[] = ['weekday' => $weekday, 'start_time' => '09:00', 'end_time' => '12:00'];
+                $schedules[] = ['weekday' => $weekday, 'start_time' => '13:00', 'end_time' => '17:00'];
+            }
+
+            $doctor->schedules()->createMany($schedules);
+        });
     }
 }

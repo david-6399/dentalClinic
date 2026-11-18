@@ -3,11 +3,12 @@
 namespace Database\Seeders;
 
 use App\Models\Doctor;
+use App\Services\DoctorService;
 use Illuminate\Database\Seeder;
 
 class DoctorSeeder extends Seeder
 {
-    public function run(): void
+    public function run(DoctorService $doctorService): void
     {
         $doctors = [
             [
@@ -49,10 +50,25 @@ class DoctorSeeder extends Seeder
         ];
 
         foreach ($doctors as $doctor) {
-            Doctor::query()->firstOrCreate(
+            $model = Doctor::query()->firstOrCreate(
                 ['email' => $doctor['email']],
                 $doctor,
             );
+
+            if ($model->sort_order === 3) {
+                $doctorService->syncSchedules($model, [
+                    ['weekday' => 6, 'start_time' => '09:00', 'end_time' => '13:00'],
+                ]);
+
+                continue;
+            }
+
+            $schedules = [];
+            foreach (range(0, 4) as $weekday) {
+                $schedules[] = ['weekday' => $weekday, 'start_time' => '09:00', 'end_time' => '12:00'];
+                $schedules[] = ['weekday' => $weekday, 'start_time' => '13:00', 'end_time' => '17:00'];
+            }
+            $doctorService->syncSchedules($model, $schedules);
         }
     }
 }

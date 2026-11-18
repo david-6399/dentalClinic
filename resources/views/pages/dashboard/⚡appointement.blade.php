@@ -3,10 +3,15 @@
 use App\Exceptions\SlotUnavailableException;
 use App\Http\Requests\StoreAppointmentRequest;
 use App\Http\Requests\UpdateAppointmentRequest;
+use App\Models\Appointment;
+use App\Models\Doctor;
+use App\Models\Service;
 use App\Services\AppointmentService;
+use App\Services\AvailabilityService;
 use App\Services\CatalogService;
 use App\Services\DoctorService;
 use App\Services\PatientService;
+use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Validator;
@@ -15,24 +20,42 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new class extends Component {
+new class extends Component
+{
     use WithPagination;
 
     public string $search = '';
+
     public string $statusFilter = '';
+
     public bool $showForm = false;
+
     public bool $showCancelForm = false;
+
     public ?int $editingId = null;
+
     public ?int $patientId = null;
+
     public string $patientSearch = '';
+
     public string $serviceId = '';
+
     public string $doctorId = '';
+
     public string $appointmentDate = '';
+
     public string $appointmentTime = '';
+
+    public bool $editingOutsideSchedule = false;
+
     public string $source = 'phone';
+
     public string $notes = '';
+
     public string $cancellationReason = '';
+
     public string $notification = '';
+
     #[Locked]
     public ?int $cancellingId = null;
 
@@ -56,6 +79,51 @@ new class extends Component {
     public function doctorOptions()
     {
         return app(DoctorService::class)->optionsForSelect($this->serviceId !== '' ? (int) $this->serviceId : null);
+    }
+
+    #[Computed]
+    public function availableSlots(): array
+    {
+        if ($this->doctorId === '' || $this->serviceId === '' || $this->appointmentDate === '') {
+            return [];
+        }
+
+        $doctor = Doctor::query()->active()->with('schedules')->find((int) $this->doctorId);
+        $service = Service::query()->active()->find((int) $this->serviceId);
+
+        if ($doctor === null || $service === null) {
+            return [];
+        }
+
+        return app(AvailabilityService::class)->getAvailableSlots(
+            $doctor,
+            $service,
+            Carbon::parse($this->appointmentDate, 'Africa/Algiers'),
+            $this->editingId,
+        );
+    }
+
+    #[Computed]
+    public function nextWorkingDay(): ?string
+    {
+        if ($this->doctorId === '' || $this->appointmentDate === '') {
+            return null;
+        }
+
+        $doctor = Doctor::query()->active()->with('schedules')->find((int) $this->doctorId);
+        if ($doctor === null || $doctor->schedules->isEmpty()) {
+            return null;
+        }
+
+        $date = Carbon::parse($this->appointmentDate, 'Africa/Algiers')->startOfDay();
+        for ($offset = 1; $offset <= 7; $offset++) {
+            $nextDate = $date->copy()->addDays($offset);
+            if ($doctor->schedules->contains(fn ($schedule): bool => $schedule->weekday->value === $nextDate->dayOfWeek)) {
+                return $nextDate->format('l, M j');
+            }
+        }
+
+        return null;
     }
 
     #[Computed]
@@ -91,6 +159,20 @@ new class extends Component {
     public function updatedServiceId(): void
     {
         $this->doctorId = '';
+        $this->appointmentTime = '';
+        $this->resetValidation(['doctor_id', 'appointment_time']);
+    }
+
+    public function updatedDoctorId(): void
+    {
+        $this->appointmentTime = '';
+        $this->resetValidation('appointment_time');
+    }
+
+    public function updatedAppointmentDate(): void
+    {
+        $this->appointmentTime = '';
+        $this->resetValidation(['appointment_date', 'appointment_time']);
     }
 
     public function updatedPatientSearch(): void
@@ -101,7 +183,7 @@ new class extends Component {
     public function openCreateForm(): void
     {
         $this->resetForm();
-        $this->appointmentDate = now()->toDateString();
+        $this->appointmentDate = Carbon::now('Africa/Algiers')->toDateString();
         $this->showForm = true;
     }
 
@@ -114,8 +196,15 @@ new class extends Component {
         $this->patientSearch = $appointment->patient->full_name;
         $this->serviceId = (string) $appointment->service_id;
         $this->doctorId = (string) $appointment->doctor_id;
-        $this->appointmentDate = $appointment->starts_at->toDateString();
-        $this->appointmentTime = $appointment->starts_at->format('H:i');
+        $localStart = $appointment->starts_at->copy()->setTimezone('Africa/Algiers');
+        $this->appointmentDate = $localStart->toDateString();
+        $this->appointmentTime = $localStart->format('H:i');
+        $this->editingOutsideSchedule = $appointment->doctor !== null
+            && ! app(DoctorService::class)->isWithinSchedule(
+                $appointment->doctor,
+                $appointment->starts_at,
+                $appointment->starts_at->copy()->addMinutes($appointment->service->duration_minutes),
+            );
         $this->source = $appointment->source;
         $this->notes = $appointment->notes ?? '';
         $this->showForm = true;
@@ -131,6 +220,31 @@ new class extends Component {
 
         $this->patientId = $patient->id;
         $this->patientSearch = $patient->full_name;
+    }
+
+    public function selectAppointmentTime(string $time): void
+    {
+        if (! in_array($time, $this->availableSlots, true)) {
+            $this->addError('appointment_time', __('Please choose an available time.'));
+
+            return;
+        }
+
+        $this->appointmentTime = $time;
+        $this->resetValidation('appointment_time');
+    }
+
+    public function appointmentOutsideSchedule(Appointment $appointment): bool
+    {
+        if ($appointment->doctor === null || $appointment->service === null) {
+            return false;
+        }
+
+        return ! app(DoctorService::class)->isWithinSchedule(
+            $appointment->doctor,
+            $appointment->starts_at,
+            $appointment->starts_at->copy()->addMinutes($appointment->service->duration_minutes),
+        );
     }
 
     public function saveAppointment(AppointmentService $appointments): void
@@ -158,6 +272,10 @@ new class extends Component {
                 $message = __('Rendez-vous modifié avec succès.');
             }
         } catch (SlotUnavailableException $exception) {
+            $this->addError('appointment_time', $exception->getMessage());
+
+            return;
+        } catch (DomainException $exception) {
             $this->addError('appointment_time', $exception->getMessage());
 
             return;
@@ -243,6 +361,7 @@ new class extends Component {
         $this->doctorId = '';
         $this->appointmentDate = '';
         $this->appointmentTime = '';
+        $this->editingOutsideSchedule = false;
         $this->source = 'phone';
         $this->notes = '';
     }
@@ -367,8 +486,13 @@ new class extends Component {
                                 <div>
                                     <dt class="text-xs text-gray-500 dark:text-gray-400">Date &amp; time</dt>
                                     <dd class="mt-0.5 text-gray-800 dark:text-gray-200">
-                                        {{ $appointment->starts_at->format('M j') }} ·
-                                        {{ $appointment->starts_at->format('g:i A') }}
+                                        {{ $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->format('M j') }} ·
+                                        {{ $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->format('g:i A') }}
+                                        @if ($this->appointmentOutsideSchedule($appointment))
+                                            <span class="mt-1 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                                                {{ __('Outside working hours') }}
+                                            </span>
+                                        @endif
                                     </dd>
                                 </div>
                                 <div>
@@ -441,10 +565,15 @@ new class extends Component {
                                     class="transition hover:bg-gray-50 dark:hover:bg-gray-700/40">
                                     <td class="whitespace-nowrap px-6 py-4">
                                         <p class="text-sm font-medium text-gray-900 dark:text-white">
-                                            {{ $appointment->starts_at->format('M j, Y') }}</p>
+                                            {{ $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->format('M j, Y') }}</p>
                                         <p class="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
-                                            {{ $appointment->starts_at->format('g:i A') }}
+                                            {{ $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->format('g:i A') }}
                                         </p>
+                                        @if ($this->appointmentOutsideSchedule($appointment))
+                                            <span class="mt-1 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                                                {{ __('Outside working hours') }}
+                                            </span>
+                                        @endif
                                     </td>
                                     <td
                                         class="whitespace-nowrap px-6 py-4 text-sm font-medium text-gray-900 dark:text-white">
@@ -600,7 +729,7 @@ new class extends Component {
                         <div>
                             <label for="doctorId"
                                 class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Doctor</label>
-                            <select id="doctorId" wire:model="doctorId" @disabled($serviceId === '')
+                            <select id="doctorId" wire:model.live="doctorId" @disabled($serviceId === '')
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
                                 <option value="">Choose a doctor</option>
                                 @foreach ($this->doctorOptions as $doctorOption)
@@ -616,17 +745,51 @@ new class extends Component {
                         <div>
                             <label for="appointmentDate"
                                 class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Date</label>
-                            <input id="appointmentDate" wire:model="appointmentDate" type="date"
+                            <input id="appointmentDate" wire:model.live="appointmentDate" type="date"
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
                             @error('appointment_date')
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
                         <div>
-                            <label for="appointmentTime"
-                                class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Time</label>
-                            <input id="appointmentTime" wire:model="appointmentTime" type="time"
-                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                            <p class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                                {{ __('Available times') }}
+                            </p>
+                            @if ($editingOutsideSchedule)
+                                <span class="inline-flex rounded-full bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                                    {{ __('Outside working hours') }}
+                                </span>
+                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                    {{ __('Current appointment time: :time', ['time' => $appointmentTime]) }}
+                                </p>
+                            @endif
+                            @if ($this->availableSlots !== [])
+                                <div class="flex flex-wrap gap-2">
+                                    @foreach ($this->availableSlots as $slot)
+                                        <button type="button" wire:click="selectAppointmentTime('{{ $slot }}')"
+                                            @class([
+                                                'rounded-lg border px-3 py-2 text-sm font-medium transition',
+                                                'border-primary-600 bg-primary-600 text-white' => $appointmentTime === $slot,
+                                                'border-gray-300 bg-white text-gray-700 hover:border-primary-500 hover:text-primary-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200' => $appointmentTime !== $slot,
+                                            ])>
+                                            {{ $slot }}
+                                        </button>
+                                    @endforeach
+                                </div>
+                            @elseif ($serviceId !== '' && $doctorId !== '' && $appointmentDate !== '')
+                                <p class="text-sm text-gray-500 dark:text-gray-400">
+                                    {{ __('No availability on this day') }}
+                                    @if ($this->nextWorkingDay !== null)
+                                        <span class="block text-xs">
+                                            {{ __('Next working day: :date', ['date' => $this->nextWorkingDay]) }}
+                                        </span>
+                                    @endif
+                                </p>
+                            @else
+                                <p class="text-sm text-gray-500 dark:text-gray-400">
+                                    {{ __('Choose a service, doctor and date to see available times.') }}
+                                </p>
+                            @endif
                             @error('appointment_time')
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror

@@ -1,24 +1,37 @@
 <?php
 
+use App\Enums\DoctorStatus;
+use App\Enums\Weekday;
 use App\Livewire\Forms\DoctorForm;
 use App\Models\Doctor;
 use App\Services\DoctorService;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
 
-new class extends Component {
+new class extends Component
+{
     use WithFileUploads, WithPagination;
 
     #[Url]
     public string $search = '';
 
-    public string $statusFilter = '';
+    public string $statusFilter = DoctorStatus::active->value;
 
     public bool $showForm = false;
+
+    public bool $showDeleteConfirmation = false;
+
+    #[Locked]
+    public ?int $pendingDeleteId = null;
+
+    public string $pendingDeleteName = '';
+
+    public string $forceDeleteError = '';
 
     public ?int $editingId = null;
 
@@ -29,11 +42,7 @@ new class extends Component {
     {
         return app(DoctorService::class)->paginate([
             'search' => $this->search,
-            'active' => match ($this->statusFilter) {
-                'active' => true,
-                'inactive' => false,
-                default => null,
-            },
+            'status' => DoctorStatus::tryFrom($this->statusFilter) ?? DoctorStatus::active,
         ]);
     }
 
@@ -81,16 +90,37 @@ new class extends Component {
     public function openCreateForm(): void
     {
         $this->resetForm();
+        $this->form->setDefaultSchedules();
         $this->showForm = true;
+    }
+
+    public function toggleScheduleDay(int $weekday): void
+    {
+        $this->form->toggleScheduleDay($weekday);
+    }
+
+    public function addScheduleBlock(int $weekday): void
+    {
+        $this->form->addScheduleBlock($weekday);
+    }
+
+    public function removeScheduleBlock(int $index): void
+    {
+        $this->form->removeScheduleBlock($index);
+    }
+
+    public function copyFirstWorkingDaySchedule(): void
+    {
+        $this->form->copyFirstWorkingDaySchedule();
     }
 
     public function editDoctor(int $id): void
     {
-        $doctor = Doctor::query()->findOrFail($id);
+        $doctor = Doctor::query()->with('schedules')->findOrFail($id);
         $this->resetForm();
         $this->editingId = $doctor->id;
         $this->form->setDoctor($doctor);
-        
+
         $this->showForm = true;
     }
 
@@ -121,11 +151,58 @@ new class extends Component {
         $this->dispatch('doctor-notification', message: $message);
     }
 
-    public function deleteDoctor(int $id, DoctorService $doctorService): void
+    public function askToDelete(int $id): void
     {
-        $doctorService->delete(Doctor::query()->findOrFail($id));
+        $doctor = Doctor::query()->findOrFail($id);
+        $this->pendingDeleteId = $doctor->id;
+        $this->pendingDeleteName = $doctor->name;
+        $this->forceDeleteError = '';
+        $this->showDeleteConfirmation = true;
+    }
+
+    public function deleteDoctor(DoctorService $doctorService): void
+    {
+        if (! $this->showDeleteConfirmation || $this->pendingDeleteId === null) {
+            return;
+        }
+
+        $doctorService->delete(Doctor::query()->findOrFail($this->pendingDeleteId));
+        $this->closeDeleteConfirmation();
         $this->resetPage();
-        $this->dispatch('doctor-notification', message: __('Doctor deleted successfully.'));
+        $this->dispatch('doctor-notification', message: __('Doctor archived'));
+    }
+
+    public function restoreDoctor(int $id, DoctorService $doctorService): void
+    {
+        $doctorService->restore($id);
+        $this->dispatch('doctor-notification', message: __('Doctor restored and set to active'));
+    }
+
+    public function forceDeleteDoctor(DoctorService $doctorService): void
+    {
+        if (! $this->showDeleteConfirmation || $this->pendingDeleteId === null) {
+            return;
+        }
+
+        try {
+            $doctorService->forceDelete($this->pendingDeleteId);
+        } catch (DomainException $exception) {
+            $this->forceDeleteError = $exception->getMessage();
+
+            return;
+        }
+
+        $this->closeDeleteConfirmation();
+        $this->resetPage();
+        $this->dispatch('doctor-notification', message: __('Doctor permanently deleted'));
+    }
+
+    public function closeDeleteConfirmation(): void
+    {
+        $this->showDeleteConfirmation = false;
+        $this->pendingDeleteId = null;
+        $this->pendingDeleteName = '';
+        $this->forceDeleteError = '';
     }
 
     public function closeForm(): void
@@ -268,9 +345,9 @@ new class extends Component {
                         <span class="sr-only">Filter by status</span>
                         <select wire:model.live="statusFilter"
                             class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
-                            <option value="">All statuses</option>
-                            <option value="active">{{ __('Active') }}</option>
-                            <option value="inactive">{{ __('On leave') }}</option>
+                            @foreach (DoctorStatus::cases() as $status)
+                                <option value="{{ $status->value }}">{{ $status->label() }}</option>
+                            @endforeach
                         </select>
                     </label>
                 </div>
@@ -295,8 +372,9 @@ new class extends Component {
                                     <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">{{ $doctor->specialty }}
                                     </p>
                                 </div>
-                                <span
-                                    class="shrink-0 rounded-full px-2 py-1 text-xs font-medium {{ $doctor->is_active ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' }}">{{ __($doctor->is_active ? 'Active' : 'On leave') }}</span>
+                                <span class="shrink-0 rounded-full px-2 py-1 text-xs font-medium {{ $doctor->is_active ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300' }}">
+                                    {{ ($doctor->trashed() ? DoctorStatus::archived : ($doctor->is_active ? DoctorStatus::active : DoctorStatus::inactive))->label() }}
+                                </span>
                             </div>
                             <dl
                                 class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-gray-100 pt-3 text-sm dark:border-gray-700">
@@ -309,21 +387,46 @@ new class extends Component {
                                     <dd class="text-gray-800 dark:text-gray-200">{{ $doctor->years_of_experience }}
                                         years</dd>
                                 </div>
+                                <div class="col-span-2">
+                                    <dt class="text-xs text-gray-500 dark:text-gray-400">{{ __('Working hours') }}</dt>
+                                    <dd class="text-gray-800 dark:text-gray-200">{{ $doctor->scheduleSummary() }}</dd>
+                                </div>
                                 <div>
                                     <dt class="text-xs text-gray-500 dark:text-gray-400">Patients</dt>
                                     <dd class="text-gray-800 dark:text-gray-200">
                                         {{ number_format($this->patientCount) }}</dd>
                                 </div>
                             </dl>
-                            <div class="mt-3 flex justify-end gap-2 border-t border-gray-100 pt-2 dark:border-gray-700">
-                                <button wire:click="editDoctor({{ $doctor->id }})"
-                                    class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/50"><i
-                                        data-lucide="pencil" class="h-4 w-4"></i> Edit</button>
-                                <button wire:click="deleteDoctor({{ $doctor->id }})"
-                                    wire:confirm="Delete this doctor?"
-                                    class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/50"><i
-                                        data-lucide="trash-2" class="h-4 w-4"></i> Delete</button>
-                            </div>
+                            @if ($statusFilter === DoctorStatus::archived->value)
+                                <div class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-700">
+                                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                                        {{ __('Deleted on') }}: {{ $doctor->deleted_at->timezone('Africa/Algiers')->format('d/m/Y H:i') }}
+                                    </p>
+                                    <div class="mt-2 flex flex-wrap gap-1">
+                                        @foreach ($doctor->services as $service)
+                                            <span class="rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">{{ $service->name }}</span>
+                                        @endforeach
+                                    </div>
+                                    <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                                        {{ __('Appointments') }}: {{ $doctor->appointments_count }}
+                                    </p>
+                                </div>
+                                <div class="mt-3 flex justify-end border-t border-gray-100 pt-2 dark:border-gray-700">
+                                    <button wire:click="restoreDoctor({{ $doctor->id }})"
+                                        class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/50">
+                                        <i data-lucide="undo-2" class="h-4 w-4"></i> {{ __('Restore') }}
+                                    </button>
+                                </div>
+                            @else
+                                <div class="mt-3 flex justify-end gap-2 border-t border-gray-100 pt-2 dark:border-gray-700">
+                                    <button wire:click="editDoctor({{ $doctor->id }})"
+                                        class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/50"><i
+                                            data-lucide="pencil" class="h-4 w-4"></i> Edit</button>
+                                    <button wire:click="askToDelete({{ $doctor->id }})"
+                                        class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"><i
+                                            data-lucide="archive" class="h-4 w-4"></i> {{ __('Archive') }}</button>
+                                </div>
+                            @endif
                         </article>
                     @empty
                         <p class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">No doctors match your
@@ -349,12 +452,18 @@ new class extends Component {
                                 <th
                                     class="px-6 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                                     Experience</th>
+                                <th class="px-6 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                                    {{ __('Working hours') }}</th>
                                 <th
                                     class="px-6 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                                     Patients</th>
                                 <th
                                     class="px-6 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                                     Status</th>
+                                @if ($statusFilter === DoctorStatus::archived->value)
+                                    <th class="px-6 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{{ __('Deleted on') }}</th>
+                                    <th class="px-6 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{{ __('Services / appointments') }}</th>
+                                @endif
                                 <th
                                     class="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                                     Actions</th>
@@ -388,30 +497,101 @@ new class extends Component {
                                     </td>
                                     <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-600 dark:text-gray-300">
                                         {{ $doctor->years_of_experience }} years</td>
+                                    <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-600 dark:text-gray-300">
+                                        {{ $doctor->scheduleSummary() }}</td>
                                     <td
                                         class="whitespace-nowrap px-6 py-4 text-sm font-medium text-gray-900 dark:text-white">
-                                        {{ number_format($this->patientCount) }}</td>
+                                        {{ number_format($statusFilter === DoctorStatus::archived->value ? $doctor->appointments_count : $this->patientCount) }}</td>
                                     <td class="whitespace-nowrap px-6 py-4"><span
-                                            class="rounded-full px-2.5 py-1 text-xs font-medium {{ $doctor->is_active ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' }}">{{ __($doctor->is_active ? 'Active' : 'On leave') }}</span>
+                                            class="rounded-full px-2.5 py-1 text-xs font-medium {{ $doctor->trashed() ? 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300' : ($doctor->is_active ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300') }}">{{ ($doctor->trashed() ? DoctorStatus::archived : ($doctor->is_active ? DoctorStatus::active : DoctorStatus::inactive))->label() }}</span>
                                     </td>
+                                    @if ($statusFilter === DoctorStatus::archived->value)
+                                        <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-600 dark:text-gray-300">
+                                            {{ $doctor->deleted_at->timezone('Africa/Algiers')->format('d/m/Y H:i') }}
+                                        </td>
+                                        <td class="px-6 py-4">
+                                            <div class="flex max-w-sm flex-wrap gap-1">
+                                                @foreach ($doctor->services as $service)
+                                                    <span class="rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">{{ $service->name }}</span>
+                                                @endforeach
+                                            </div>
+                                            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                                {{ __('Appointments') }}: {{ $doctor->appointments_count }}
+                                            </p>
+                                        </td>
+                                    @endif
                                     <td class="whitespace-nowrap px-6 py-4">
                                         <div class="flex justify-end gap-1">
-                                            <button wire:click="editDoctor({{ $doctor->id }})" title="Edit doctor"
-                                                aria-label="Edit {{ $doctor->name }}"
-                                                class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300"><i
-                                                    data-lucide="pencil" class="h-5 w-5"></i></button>
-                                            <button wire:click="deleteDoctor({{ $doctor->id }})"
-                                                wire:confirm="Delete this doctor?" title="Delete doctor"
-                                                aria-label="Delete {{ $doctor->name }}"
-                                                class="rounded-md p-2 text-gray-500 transition hover:bg-red-50 hover:text-red-700 dark:text-gray-400 dark:hover:bg-red-950/50 dark:hover:text-red-300"><i
-                                                    data-lucide="trash-2" class="h-5 w-5"></i></button>
+                                            @if ($statusFilter === DoctorStatus::archived->value)
+                                                <button wire:click="restoreDoctor({{ $doctor->id }})"
+                                                    title="{{ __('Restore') }}"
+                                                    aria-label="{{ __('Restore :name', ['name' => $doctor->name]) }}"
+                                                    class="rounded-md p-2 text-primary-700 transition hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/50">
+                                                    <i data-lucide="undo-2" class="h-5 w-5"></i>
+                                                </button>
+                                            @else
+                                                <button wire:click="editDoctor({{ $doctor->id }})" title="Edit doctor"
+                                                    aria-label="Edit {{ $doctor->name }}"
+                                                    class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300"><i
+                                                        data-lucide="pencil" class="h-5 w-5"></i></button>
+                                                <button wire:click="askToDelete({{ $doctor->id }})"
+                                                    title="{{ __('Archive doctor') }}"
+                                                    aria-label="{{ __('Archive :name', ['name' => $doctor->name]) }}"
+                                                    class="rounded-md p-2 text-gray-500 transition hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"><i
+                                                        data-lucide="archive" class="h-5 w-5"></i></button>
+                                            @endif
+
+                                            @if ($showDeleteConfirmation)
+                                                <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4"
+                                                    wire:click.self="closeDeleteConfirmation" role="dialog" aria-modal="true" aria-labelledby="doctor-delete-title">
+                                                    <section class="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800">
+                                                        <h2 id="doctor-delete-title" class="text-lg font-semibold text-gray-900 dark:text-white">
+                                                            {{ __('Manage doctor :name', ['name' => $pendingDeleteName]) }}
+                                                        </h2>
+                                                        <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">
+                                                            {{ __('Archiving deactivates the doctor and can be reversed later.') }}
+                                                        </p>
+                                                        <div class="mt-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+                                                            <h3 class="font-medium text-gray-900 dark:text-white">{{ __('Archive') }}</h3>
+                                                            <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                                                                {{ __('The doctor’s service links and appointment history will be preserved.') }}
+                                                            </p>
+                                                            <button wire:click="deleteDoctor" wire:loading.attr="disabled"
+                                                                class="mt-3 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
+                                                                {{ __('Archive doctor') }}
+                                                            </button>
+                                                        </div>
+                                                        <div class="mt-4 rounded-lg border border-accent-200 p-4 dark:border-accent-800">
+                                                            <h3 class="font-medium text-gray-900 dark:text-white">{{ __('Delete permanently') }}</h3>
+                                                            <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                                                                {{ __('This cannot be undone. Doctors with appointment history cannot be permanently deleted.') }}
+                                                            </p>
+                                                            @if ($forceDeleteError !== '')
+                                                                <p role="alert" class="mt-2 text-sm font-medium text-accent-700 dark:text-accent-300">
+                                                                    {{ $forceDeleteError }}
+                                                                </p>
+                                                            @endif
+                                                            <button wire:click="forceDeleteDoctor" wire:loading.attr="disabled"
+                                                                class="mt-3 rounded-lg border border-accent-300 px-4 py-2 text-sm font-semibold text-accent-800 hover:bg-accent-50 dark:border-accent-700 dark:text-accent-200 dark:hover:bg-accent-900/30">
+                                                                {{ __('Delete permanently') }}
+                                                            </button>
+                                                        </div>
+                                                        <div class="mt-5 flex justify-end">
+                                                            <button wire:click="closeDeleteConfirmation"
+                                                                class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">
+                                                                {{ __('Cancel') }}
+                                                            </button>
+                                                        </div>
+                                                    </section>
+                                                </div>
+                                            @endif
                                         </div>
                                     </td>
                                 </tr>
                            
                             @empty
                                 <tr>
-                                    <td colspan="6" class="px-6 py-12 text-center">
+                                    <td colspan="{{ $statusFilter === DoctorStatus::archived->value ? 10 : 8 }}" class="px-6 py-12 text-center">
                                         <i data-lucide="user-round-plus" class="mx-auto h-8 w-8 text-gray-400"></i>
                                         <p class="mt-2 text-sm font-medium text-gray-900 dark:text-white">No doctors match your search.</p>
                                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Try another search or create a new Doctor.</p>
@@ -514,22 +694,91 @@ new class extends Component {
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
-                        <?php $form->is_active == 1 ? $status = __('Active') : $status = __('On leave'); ?>
                         <div>
                             <label for="doctor-status" class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Status</label>
                             <select
                                 id="doctor-status" wire:model="form.is_active"
                                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white" placeholder="{{ $form->is_active }}">
                                 @if($form->is_active == 1)
-                                    <option value="1">{{ __('Active') }}</option>
-                                    <option value="0">{{ __('On leave') }}</option>
+                                    <option value="1">{{ DoctorStatus::active->label() }}</option>
+                                    <option value="0">{{ DoctorStatus::inactive->label() }}</option>
                                 @elseif($form->is_active == 0)
-                                    <option value="0">{{ __('On leave') }}</option>
-                                    <option value="1">{{ __('Active') }}</option>
+                                    <option value="0">{{ DoctorStatus::inactive->label() }}</option>
+                                    <option value="1">{{ DoctorStatus::active->label() }}</option>
                                 @endif
                             </select>
                         </div>
                     </div>
+                    <fieldset class="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+                        <legend class="text-sm font-semibold text-gray-900 dark:text-white">
+                            {{ __('Working hours') }}
+                        </legend>
+                        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                            <button type="button" wire:click="copyFirstWorkingDaySchedule"
+                                class="rounded-md px-2 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/40">
+                                {{ __('Copy to all working days') }}
+                            </button>
+                        </div>
+                        <div class="space-y-4">
+                            @foreach (Weekday::cases() as $weekday)
+                                @php
+                                    $dayBlocks = collect($form->schedules)
+                                        ->filter(fn (array $schedule): bool => (int) $schedule['weekday'] === $weekday->value);
+                                @endphp
+                                <div wire:key="schedule-day-{{ $weekday->value }}"
+                                    class="rounded-lg bg-gray-50 p-3 dark:bg-gray-900/40">
+                                    <label class="flex items-center gap-2 text-sm font-medium text-gray-800 dark:text-gray-200">
+                                        <input type="checkbox" wire:click="toggleScheduleDay({{ $weekday->value }})"
+                                            @checked($dayBlocks->isNotEmpty())
+                                            class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
+                                        {{ $weekday->label() }}
+                                    </label>
+                                    @if ($dayBlocks->isNotEmpty())
+                                        <div class="mt-3 space-y-3 pl-6">
+                                            @foreach ($form->schedules as $index => $block)
+                                                @if ((int) $block['weekday'] === $weekday->value)
+                                                    <div wire:key="schedule-block-{{ $index }}"
+                                                        class="grid grid-cols-1 items-start gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                                                        <div>
+                                                            <label for="schedule-start-{{ $index }}"
+                                                                class="mb-1 block text-xs text-gray-500 dark:text-gray-400">{{ __('Start') }}</label>
+                                                            <input id="schedule-start-{{ $index }}"
+                                                                wire:model="form.schedules.{{ $index }}.start_time"
+                                                                type="time"
+                                                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                                                            @error("form.schedules.$index.start_time")
+                                                                <p role="alert" class="mt-1 text-xs text-accent-700">{{ $message }}</p>
+                                                            @enderror
+                                                        </div>
+                                                        <div>
+                                                            <label for="schedule-end-{{ $index }}"
+                                                                class="mb-1 block text-xs text-gray-500 dark:text-gray-400">{{ __('End') }}</label>
+                                                            <input id="schedule-end-{{ $index }}"
+                                                                wire:model="form.schedules.{{ $index }}.end_time"
+                                                                type="time"
+                                                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                                                            @error("form.schedules.$index.end_time")
+                                                                <p role="alert" class="mt-1 text-xs text-accent-700">{{ $message }}</p>
+                                                            @enderror
+                                                        </div>
+                                                        <button type="button" wire:click="removeScheduleBlock({{ $index }})"
+                                                            aria-label="{{ __('Remove time block') }}"
+                                                            class="mt-5 rounded-md px-2 py-2 text-sm text-gray-500 hover:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-700">
+                                                            <i data-lucide="x" class="h-4 w-4"></i>
+                                                        </button>
+                                                    </div>
+                                                @endif
+                                            @endforeach
+                                            <button type="button" wire:click="addScheduleBlock({{ $weekday->value }})"
+                                                class="rounded-md px-2 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/40">
+                                                {{ __('Add a block') }}
+                                            </button>
+                                        </div>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    </fieldset>
                     <fieldset>
                         <legend class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                             {{ __('Languages') }}</legend>

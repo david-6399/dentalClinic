@@ -2,6 +2,7 @@
 
 use App\Models\Doctor;
 use App\Models\Service;
+use App\Services\DoctorService;
 use Livewire\Livewire;
 
 it('lists services and filters by search and active status on the existing page', function () {
@@ -45,6 +46,29 @@ it('creates a service from the existing page and associates selected doctors', f
     $service = Service::query()->where('slug', 'consultation')->firstOrFail();
 
     expect($service->doctors->modelKeys())->toBe([$doctor->id]);
+});
+
+it('shows only active doctors and disabled linked inactive or archived doctors in the service form', function () {
+    $activeDoctor = Doctor::factory()->create(['name' => 'Dr. Selectable']);
+    $inactiveDoctor = Doctor::factory()->inactive()->create(['name' => 'Dr. Inactive Linked']);
+    $archivedDoctor = Doctor::factory()->create(['name' => 'Dr. Archived Linked']);
+    $unlinkedInactive = Doctor::factory()->inactive()->create(['name' => 'Dr. Inactive Hidden']);
+    $service = Service::factory()->create();
+    $service->doctors()->attach([$activeDoctor->id, $inactiveDoctor->id, $archivedDoctor->id]);
+    app(DoctorService::class)->delete($archivedDoctor);
+
+    Livewire::test('pages::dashboard.service')
+        ->call('editService', $service->id)
+        ->assertSet('form.doctor_ids', [$activeDoctor->id])
+        ->assertSee($activeDoctor->name)
+        ->assertSee($inactiveDoctor->name)
+        ->assertSee($archivedDoctor->name)
+        ->assertSee('Inactive')
+        ->assertSee('Archived')
+        ->assertDontSee($unlinkedInactive->name)
+        ->assertSeeHtml('value="'.$inactiveDoctor->id.'"')
+        ->assertSeeHtml('value="'.$archivedDoctor->id.'"')
+        ->assertSeeHtml('disabled');
 });
 
 it('rejects a service without any selected doctors', function () {
