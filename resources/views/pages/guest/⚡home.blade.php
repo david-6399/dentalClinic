@@ -1,11 +1,40 @@
 <?php
 
 use App\Services\PageContent;
+use App\Models\Doctor;
+use App\Models\Service;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Livewire\Attributes\Computed;
 use Livewire\Component;
 
-new class extends Component
-{
-    //
+new class extends Component {
+    #[Computed]
+    public function featuredServices()
+    {
+        return Service::query()
+            ->active()
+            ->whereHas('doctors', fn (Builder $doctors) => $doctors->active())
+            ->with(['doctors' => fn ($doctors) => $doctors->active()->select('doctors.id')])
+            ->orderBy('sort_order')
+            ->limit(6)
+            ->get();
+    }
+
+    #[Computed]
+    public function featuredDoctors()
+    {
+        return Doctor::query()
+            ->active()
+            ->with([
+                'media',
+                'schedules',
+                'services' => fn (BelongsToMany $services) => $services->active(),
+            ])
+            ->orderBy('sort_order')
+            ->limit(4)
+            ->get();
+    }
 };
 ?>
 
@@ -29,11 +58,11 @@ new class extends Component
       <h1 id="hero-heading">{{ $heroTitleLines[0] }}@if (isset($heroTitleLines[1]))<br /><span>{{ $heroTitleLines[1] }}</span>@endif</h1>
       <p>{{ $pageContent['hero']['description'] }}</p>
       <div class="hero-buttons">
-        <a href="{{ route('guest.contact') }}" class="btn-primary">
+        <a href="{{ route('contact', ['tab' => 'booking']) }}" class="btn-primary">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-          Book Consultation
+          {{ __('Book an appointment') }}
         </a>
-        <a href="{{ route('guest.service') }} " class="btn-secondary">
+        <a href="{{ route('guest.service') }}" class="btn-secondary">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
           Our Services
         </a>
@@ -83,72 +112,32 @@ new class extends Component
       <p class="section-subtitle reveal">{{ $pageContent['services']['description'] }}</p>
     </div>
     <div class="services-grid">
-      <div class="service-card reveal">
-        <div class="service-icon" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2C8 2 5 5 5 8c0 4 3 6 3 10a2 2 0 0 0 4 0c0-1-.5-2-.5-4s.5-2 .5-2 .5 1 .5 2-.5 3-.5 4a2 2 0 0 0 4 0c0-4 3-6 3-10 0-3-3-6-7-6z"/></svg>
-        </div>
-        <h3>Dental Checkup</h3>
-        <p>Comprehensive oral examination including X-rays, gum assessment, and early detection of potential issues.</p>
-        <div class="service-price">
-          <span>2,000 DZD</span>
-          <a href="services.html" class="service-price-link">Learn more <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-        </div>
-      </div>
-      <div class="service-card reveal reveal-delay-1">
-        <div class="service-icon" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8M8 17h5"/></svg>
-        </div>
-        <h3>Teeth Cleaning</h3>
-        <p>Professional scaling and polishing to remove tartar, plaque, and stains for optimal oral hygiene.</p>
-        <div class="service-price">
-          <span>3,500 DZD</span>
-          <a href="services.html" class="service-price-link">Learn more <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-        </div>
-      </div>
-      <div class="service-card reveal reveal-delay-2">
-        <div class="service-icon" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
-        </div>
-        <h3>Teeth Whitening</h3>
-        <p>Professional-grade whitening treatments that deliver dramatically brighter results safely and effectively.</p>
-        <div class="service-price">
-          <span>12,000 DZD</span>
-          <a href="services.html" class="service-price-link">Learn more <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-        </div>
-      </div>
-      <div class="service-card reveal">
-        <div class="service-icon" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        </div>
-        <h3>Orthodontics Consultation</h3>
-        <p>Expert evaluation for braces and aligners to correct misalignment and achieve your ideal smile.</p>
-        <div class="service-price">
-          <span>5,000 DZD</span>
-          <a href="services.html" class="service-price-link">Learn more <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-        </div>
-      </div>
-      <div class="service-card reveal reveal-delay-1">
-        <div class="service-icon" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        </div>
-        <h3>Dental Implants</h3>
-        <p>Permanent, natural-looking tooth replacements using titanium implants for lasting function and aesthetics.</p>
-        <div class="service-price">
-          <span>From 50,000 DZD</span>
-          <a href="services.html" class="service-price-link">Learn more <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-        </div>
-      </div>
-      <div class="service-card reveal reveal-delay-2">
-        <div class="service-icon" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        </div>
-        <h3>Pediatric Dentistry</h3>
-        <p>Gentle, child-friendly dental care designed to build healthy habits and reduce dental anxiety from an early age.</p>
-        <div class="service-price">
-          <span>3,000 DZD</span>
-          <a href="services.html" class="service-price-link">Learn more <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-        </div>
-      </div>
+      @forelse ($this->featuredServices as $index => $service)
+        @php
+            $hours = intdiv($service->duration_minutes, 60);
+            $minutes = $service->duration_minutes % 60;
+            $duration = $hours > 0
+                ? $hours.' h'.($minutes > 0 ? ' '.$minutes.' min' : '')
+                : $minutes.' min';
+        @endphp
+        <article class="service-card reveal {{ $index % 3 ? 'reveal-delay-'.($index % 3) : '' }}">
+          <div class="service-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2C8 2 5 5 5 8c0 4 3 6 3 10a2 2 0 0 0 4 0c0-1-.5-2-.5-4s.5-2 .5-4 .5 2 .5 4-.5 3-.5 4a2 2 0 0 0 4 0c0-4 3-6 3-10 0-3-3-6-7-6z"/></svg>
+          </div>
+          <h3>{{ $service->name }}</h3>
+          <p>{{ $service->description }}</p>
+          <div class="service-price">
+            <span>{{ $service->price === null ? __('Sur devis') : number_format($service->price, 0, ',', ' ').' DA' }}</span>
+            <a href="{{ route('contact', ['tab' => 'booking', 'service' => $service->slug]) }}" class="service-price-link">
+              {{ __('Book') }} · {{ $duration }}
+            </a>
+          </div>
+        </article>
+      @empty
+        <p class="col-span-full text-center text-gray-500">{{ __('No services are currently available.') }}</p>
+      @endforelse
+
+
     </div>
   </div>
 </section>
@@ -243,57 +232,42 @@ new class extends Component
       <p class="section-subtitle reveal">{{ $pageContent['team']['description'] }}</p>
     </div>
     <div class="doctors-grid">
-      <div class="doctor-card reveal">
-        <div class="doctor-img">
-          <img src="https://images.pexels.com/photos/5215024/pexels-photo-5215024.jpeg?auto=compress&cs=tinysrgb&w=500" alt="Dr. Ahmed Benali" loading="lazy" />
-          <div class="doctor-overlay"><a href="/doctors">View More</a></div>
-        </div>
-        <div class="doctor-info">
-          <span class="doctor-specialty">Implant Specialist</span>
-          <h3>Dr. Ahmed Benali</h3>
-          <p>Lead Dentist &amp; Clinic Director</p>
-          <div class="doctor-years"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg> 15+ Years Experience</div>
-        </div>
-      </div>
-      <div class="doctor-card reveal reveal-delay-1">
-        <div class="doctor-img">
-          <img src="https://images.pexels.com/photos/5215002/pexels-photo-5215002.jpeg?auto=compress&cs=tinysrgb&w=500" alt="Dr. Sarah Meziani" loading="lazy" />
-          <div class="doctor-overlay"><a href="/doctors">View More</a></div>
-        </div>
-        <div class="doctor-info">
-          <span class="doctor-specialty">Orthodontics</span>
-          <h3>Dr. Sarah Meziani</h3>
-          <p>Orthodontics Specialist</p>
-          <div class="doctor-years"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg> 10 Years Experience</div>
-        </div>
-      </div>
-      <div class="doctor-card reveal reveal-delay-2">
-        <div class="doctor-img">
-          <img src="https://images.pexels.com/photos/6749773/pexels-photo-6749773.jpeg?auto=compress&cs=tinysrgb&w=500" alt="Dr. Karim Hadj" loading="lazy" />
-          <div class="doctor-overlay"><a href="/doctors">View More</a></div>
-        </div>
-        <div class="doctor-info">
-          <span class="doctor-specialty">Pediatric Dentistry</span>
-          <h3>Dr. Karim Hadj</h3>
-          <p>Pediatric Dentist</p>
-          <div class="doctor-years"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg> 8 Years Experience</div>
-        </div>
-      </div>
-      <div class="doctor-card reveal reveal-delay-3">
-        <div class="doctor-img">
-          <img src="https://images.pexels.com/photos/5452293/pexels-photo-5452293.jpeg?auto=compress&cs=tinysrgb&w=500" alt="Dr. Lina Cherif" loading="lazy" />
-          <div class="doctor-overlay"><a href="/doctors">View More</a></div>
-        </div>
-        <div class="doctor-info">
-          <span class="doctor-specialty">Cosmetic Dentistry</span>
-          <h3>Dr. Lina Cherif</h3>
-          <p>Cosmetic Dentist</p>
-          <div class="doctor-years"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg> 12 Years Experience</div>
-        </div>
-      </div>
+      @forelse ($this->featuredDoctors as $index => $doctor)
+        @php
+            $initials = collect(explode(' ', preg_replace('/^Dr\.?\s*/i', '', $doctor->name)))
+                ->filter()
+                ->take(2)
+                ->map(fn ($part) => mb_substr($part, 0, 1))
+                ->join('');
+        @endphp
+        <article class="doctor-card reveal {{ $index ? 'reveal-delay-'.$index : '' }}">
+          <div class="doctor-img">
+            @if ($doctor->getFirstMedia('photo'))
+              <img src="{{ $doctor->photo_url }}" alt="{{ $doctor->name }}" loading="lazy" />
+            @else
+              <div class="flex h-full min-h-48 items-center justify-center bg-primary-50 text-3xl font-semibold text-primary-700 dark:bg-primary-950/30 dark:text-primary-200">
+                {{ $initials }}
+              </div>
+            @endif
+            <div class="doctor-overlay">
+              <a href="{{ route('contact', ['tab' => 'booking', 'doctor' => $doctor->id]) }}">{{ __('Book') }}</a>
+            </div>
+          </div>
+          <div class="doctor-info">
+            <span class="doctor-specialty">{{ $doctor->specialty }}</span>
+            <h3>{{ $doctor->name }}</h3>
+            <p>{{ $doctor->bio }}</p>
+            <div class="doctor-years">{{ $doctor->scheduleSummary() }}</div>
+          </div>
+        </article>
+      @empty
+        <p class="col-span-full text-center text-gray-500">{{ __('No practitioners are currently available.') }}</p>
+      @endforelse
+
+
     </div>
     <div style="text-align:center; margin-top:40px;">
-      <a href="doctors.html" class="btn-book">Meet All Specialists <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+      <a href="{{ route('guest.doctor') }}" class="btn-book">{{ __('Meet All Specialists') }} <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
     </div>
   </div>
 </section>
@@ -417,12 +391,12 @@ new class extends Component
       <p>{{ $pageContent['cta']['description'] }}</p>
     @endif
     <div class="cta-buttons">
-      <a href="contact.html" class="btn-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> Book Your Consultation</a>
-      <a href="tel:+21321000000" class="btn-outline-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.61 3.4 2 2 0 0 1 3.6 1.21h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L7.91 9a16 16 0 0 0 6.08 6.08l.91-.91a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg> Call Us Now</a>
+      <a href="{{ route('contact', ['tab' => 'booking']) }}" class="btn-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> {{ __('Book an appointment') }}</a>
+      <a href="tel:{{ \App\Services\ClinicData::all()['clinic']['phone'] }}" class="btn-outline-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.61 3.4 2 2 0 0 1 3.6 1.21h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L7.91 9a16 16 0 0 0 6.08 6.08l.91-.91a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg> {{ __('Call Us Now') }}</a>
     </div>
   </div>
 </section>
 @endif
 
-  
+
 </div>

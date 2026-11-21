@@ -203,7 +203,7 @@ new class extends Component
             && ! app(DoctorService::class)->isWithinSchedule(
                 $appointment->doctor,
                 $appointment->starts_at,
-                $appointment->starts_at->copy()->addMinutes($appointment->service->duration_minutes),
+                $appointment->ends_at ?? $appointment->starts_at->copy()->addMinutes($appointment->service->duration_minutes),
             );
         $this->source = $appointment->source;
         $this->notes = $appointment->notes ?? '';
@@ -243,7 +243,7 @@ new class extends Component
         return ! app(DoctorService::class)->isWithinSchedule(
             $appointment->doctor,
             $appointment->starts_at,
-            $appointment->starts_at->copy()->addMinutes($appointment->service->duration_minutes),
+            $appointment->ends_at ?? $appointment->starts_at->copy()->addMinutes($appointment->service->duration_minutes),
         );
     }
 
@@ -481,6 +481,9 @@ new class extends Component
                                 </div>
                                 <span
                                     class="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium {{ $mobileStatusClasses }}">{{ str($appointment->status)->replace('_', ' ')->title() }}</span>
+                                @if ($appointment->source === 'online')
+                                    <span class="shrink-0 rounded-full bg-accent-100 px-2.5 py-1 text-xs font-medium text-accent-700 dark:bg-accent-900/30 dark:text-accent-300">{{ __('Online') }}</span>
+                                @endif
                             </div>
                             <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
                                 <div>
@@ -584,6 +587,9 @@ new class extends Component
                                         {{ $appointment->doctor->name }}</td>
                                     <td class="whitespace-nowrap px-6 py-4"><span
                                             class="rounded-full px-2.5 py-1 text-xs font-medium {{ $statusClasses }}">{{ str($appointment->status)->replace('_', ' ')->title() }}</span>
+                                    @if ($appointment->source === 'online')
+                                        <span class="ml-1 rounded-full bg-accent-100 px-2.5 py-1 text-xs font-medium text-accent-700 dark:bg-accent-900/30 dark:text-accent-300">{{ __('Online') }}</span>
+                                    @endif
                                     </td>
                                     <td class="whitespace-nowrap px-6 py-4">
                                         <div class="flex justify-end gap-1">

@@ -18,6 +18,8 @@ class Appointment extends Model
         'doctor_id',
         'service_id',
         'starts_at',
+        'ends_at',
+        'created_by',
         'source',
         'notes',
         'status',
@@ -28,6 +30,7 @@ class Appointment extends Model
     {
         return [
             'starts_at' => 'datetime',
+            'ends_at' => 'datetime',
         ];
     }
 
@@ -69,9 +72,9 @@ class Appointment extends Model
     {
         $driver = DB::connection()->getDriverName();
         $appointmentEnd = match ($driver) {
-            'sqlite' => "datetime(appointments.starts_at, '+' || services.duration_minutes || ' minutes')",
-            'mysql', 'mariadb' => 'DATE_ADD(appointments.starts_at, INTERVAL services.duration_minutes MINUTE)',
-            'pgsql' => "appointments.starts_at + (services.duration_minutes * interval '1 minute')",
+            'sqlite' => "COALESCE(appointments.ends_at, datetime(appointments.starts_at, '+' || services.duration_minutes || ' minutes'))",
+            'mysql', 'mariadb' => 'COALESCE(appointments.ends_at, DATE_ADD(appointments.starts_at, INTERVAL services.duration_minutes MINUTE))',
+            'pgsql' => "COALESCE(appointments.ends_at, appointments.starts_at + (services.duration_minutes * interval '1 minute'))",
             default => throw new \LogicException("Appointment overlap checks are not supported for the [{$driver}] database driver."),
         };
 

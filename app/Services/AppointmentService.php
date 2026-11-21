@@ -63,6 +63,7 @@ class AppointmentService
                 'doctor_id' => $data['doctor_id'],
                 'service_id' => $data['service_id'],
                 'starts_at' => $startsAt,
+                'ends_at' => $endsAt,
                 'source' => $data['source'],
                 'notes' => $data['notes'] ?? null,
                 'status' => 'confirmed',
@@ -96,6 +97,7 @@ class AppointmentService
                 'doctor_id' => $data['doctor_id'],
                 'service_id' => $data['service_id'],
                 'starts_at' => $startsAt,
+                'ends_at' => $endsAt,
                 'source' => $data['source'],
                 'notes' => $data['notes'] ?? null,
             ]);

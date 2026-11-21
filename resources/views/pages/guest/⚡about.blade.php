@@ -17,7 +17,7 @@ new class extends Component {
     <section class="page-hero" aria-labelledby="page-heading">
         <div class="page-hero-content">
             <nav class="breadcrumb" aria-label="Breadcrumb">
-                <a href="index.html">Home</a>
+                <a href="{{ route('guest.home') }}">{{ __('Home') }}</a>
                 <span class="breadcrumb-sep" aria-hidden="true">/</span>
                 <span>About</span>
             </nav>
@@ -202,12 +202,12 @@ new class extends Component {
             <h2 id="cta-heading">{{ $pageContent['cta']['title'] }}</h2>
             <p>{{ $pageContent['cta']['description'] }}</p>
             <div class="cta-buttons">
-                <a href="contact.html" class="btn-white"><svg width="16" height="16" viewBox="0 0 24 24"
+                <a href="{{ route('contact', ['tab' => 'booking']) }}" class="btn-white"><svg width="16" height="16" viewBox="0 0 24 24"
                         fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
                         <rect x="3" y="4" width="18" height="18" rx="2" />
                         <path d="M16 2v4M8 2v4M3 10h18" />
                     </svg> Book a Consultation</a>
-                <a href="doctors.html" class="btn-outline-white">Meet Our Team</a>
+                <a href="{{ route('guest.doctor') }}" class="btn-outline-white">{{ __('Meet Our Team') }}</a>
             </div>
         </div>
     </section>

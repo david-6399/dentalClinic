@@ -61,9 +61,8 @@ class AvailabilityService
             fn (array $candidate): string => $candidate['local_start']->format('H:i'),
             array_filter($candidates, function (array $candidate) use ($appointments): bool {
                 foreach ($appointments as $appointment) {
-                    $appointmentEnd = $appointment->starts_at
-                        ->copy()
-                        ->addMinutes($appointment->service->duration_minutes);
+                    $appointmentEnd = $appointment->ends_at
+                        ?? $appointment->starts_at->copy()->addMinutes($appointment->service->duration_minutes);
 
                     if ($appointment->starts_at->lt($candidate['end']) && $appointmentEnd->gt($candidate['start'])) {
                         return false;

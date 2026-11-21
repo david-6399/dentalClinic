@@ -11,7 +11,7 @@ route::livewire('/doctors', 'pages::guest.doctor')->name('guest.doctor');
 
 route::livewire('/services', 'pages::guest.services')->name('guest.service');
 
-route::livewire('/contact', 'pages::guest.contact')->name('guest.contact');
+route::livewire('/contact', 'pages::guest.contact')->name('contact');
 
 route::livewire('/about', 'pages::guest.about')->name('guest.about');
 

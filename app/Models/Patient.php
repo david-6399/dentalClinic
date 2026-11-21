@@ -66,8 +66,11 @@ class Patient extends Model
 
         return $query->where(function (Builder $builder) use ($term, $phoneTerm): void {
             $builder->where('first_name', 'like', "%{$term}%")
-                ->orWhere('last_name', 'like', "%{$term}%")
-                ->orWhere('phone', 'like', "%{$phoneTerm}%");
+                ->orWhere('last_name', 'like', "%{$term}%");
+
+            if ($phoneTerm !== '') {
+                $builder->orWhere('phone', 'like', "%{$phoneTerm}%");
+            }
         });
     }
 }
