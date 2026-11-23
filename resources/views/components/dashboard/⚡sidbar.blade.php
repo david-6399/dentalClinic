@@ -65,7 +65,7 @@ new class extends Component {
                 <span class="font-medium">Overview</span>
             </a>
             <a href="{{ route('dashboard.appointments') }}"
-                class="flex items-center space-x-3 px-4 py-3 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors duration-200">
+                class="flex items-center space-x-3 px-4 py-3 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors duration-300">
                 <i data-lucide="calendar-days" class="w-5 h-5"></i>
                 <span class="font-medium">Appointments</span>
             </a>

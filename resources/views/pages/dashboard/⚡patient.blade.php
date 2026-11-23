@@ -17,18 +17,11 @@ new class extends Component {
     #[Url]
     public string $search = '';
 
-    public bool $showForm = false;
-
-    public bool $showDeleteConfirmation = false;
-
     #[Locked]
     public ?string $editingPhone = null;
 
     #[Locked]
-    public ?string $pendingDeletePhone = null;
-
-    #[Locked]
-    public string $pendingDeleteName = '';
+    public bool $formReady = false;
 
     public PatientForm $form;
 
@@ -46,26 +39,30 @@ new class extends Component {
         $this->resetPage();
     }
 
-    public function openCreateForm(): void
+    public function prepareCreate(): void
     {
         $this->resetForm();
-        $this->showForm = true;
+        $this->formReady = true;
     }
 
     public function editPatient(string $phone, PatientService $patientService): void
     {
+        $this->resetForm();
         $patient = $patientService->findByPhone($phone);
 
         abort_if($patient === null, 404);
 
-        $this->resetForm();
         $this->editingPhone = $patient->phone;
         $this->form->setPatient($patient);
-        $this->showForm = true;
+        $this->formReady = true;
     }
 
     public function savePatient(PatientService $patientService): void
     {
+        if (! $this->formReady) {
+            throw new \LogicException('The patient form is not ready.');
+        }
+
         $this->form->normalizePhone();
         $data = $this->form->validate();
 
@@ -87,56 +84,30 @@ new class extends Component {
             $message = __('Patient modifié avec succès.');
         }
 
-        $this->closeForm();
+        $this->resetForm();
+        $this->dispatch('close-modal', name: 'patient-form');
         $this->resetPage();
         $this->dispatch('patient-notification', message: $message);
     }
 
-    public function askToDelete(string $phone, PatientService $patientService): void
+    public function deletePatient(string $phone, PatientService $patientService): void
     {
         $patient = $patientService->findByPhone($phone);
 
         abort_if($patient === null, 404);
 
-        $this->pendingDeletePhone = $patient->phone;
-        $this->pendingDeleteName = $patient->full_name;
-        $this->showDeleteConfirmation = true;
-    }
-
-    public function deletePatient(PatientService $patientService): void
-    {
-        if (!$this->showDeleteConfirmation || $this->pendingDeletePhone === null) {
-            return;
-        }
-
-        $patient = $patientService->findByPhone($this->pendingDeletePhone);
-
-        abort_if($patient === null, 404);
-
         $patientService->delete($patient);
-        $this->closeDeleteConfirmation();
+        $this->dispatch('close-modal', name: 'patient-delete');
         $this->resetPage();
         $this->dispatch('patient-notification', message: __('Patient supprimé avec succès.'));
     }
 
-    public function closeForm(): void
-    {
-        $this->showForm = false;
-        $this->resetForm();
-    }
-
-    public function closeDeleteConfirmation(): void
-    {
-        $this->showDeleteConfirmation = false;
-        $this->pendingDeletePhone = null;
-        $this->pendingDeleteName = '';
-    }
-
-    private function resetForm(): void
+    public function resetForm(): void
     {
         $this->resetValidation();
         $this->form->reset();
         $this->editingPhone = null;
+        $this->formReady = false;
     }
 
     public function render()
@@ -164,7 +135,7 @@ new class extends Component {
                             {{ __('Consultez et gérez les dossiers des patients de la clinique.') }}
                         </p>
                     </div>
-                    <button type="button" wire:click="openCreateForm"
+                    <button type="button" x-on:click="$dispatch('open-modal', 'patient-form'); $wire.prepareCreate()"
                         class="inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500/30">
                         <span aria-hidden="true">+</span>
                         {{ __('Ajouter un patient') }}
@@ -255,12 +226,12 @@ new class extends Component {
                                 </dl>
                                 <div
                                     class="mt-3 flex justify-end gap-1 border-t border-gray-100 pt-3 dark:border-gray-700">
-                                    <button type="button" wire:click="editPatient('{{ $patient->phone }}')"
+                                    <button type="button" x-on:click="$dispatch('open-modal', 'patient-form'); $wire.editPatient(@js($patient->phone))"
                                         aria-label="{{ __('Modifier :name', ['name' => $patient->full_name]) }}"
-                                        class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300">
+                                        class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300 data-loading:animate-pulse">
                                         <i data-lucide="pencil" class="h-5 w-5" aria-hidden="true"></i>
                                     </button>
-                                    <button type="button" wire:click="askToDelete('{{ $patient->phone }}')"
+                                    <button type="button" x-on:click="$dispatch('open-modal', { name: 'patient-delete', id: @js($patient->phone), label: @js($patient->full_name) })"
                                         aria-label="{{ __('Supprimer :name', ['name' => $patient->full_name]) }}"
                                         class="rounded-md p-2 text-gray-500 transition hover:bg-accent-50 hover:text-accent-700 dark:text-gray-400 dark:hover:bg-accent-900/30 dark:hover:text-accent-300">
                                         <i data-lucide="trash-2" class="h-5 w-5" aria-hidden="true"></i>
@@ -331,14 +302,14 @@ new class extends Component {
                                         <td class="whitespace-nowrap px-6 py-4">
                                             <div class="flex justify-end gap-1">
                                                 <button type="button"
-                                                    wire:click="editPatient('{{ $patient->phone }}')"
+                                                    x-on:click="$dispatch('open-modal', 'patient-form'); $wire.editPatient(@js($patient->phone))"
                                                     title="{{ __('Modifier le patient') }}"
                                                     aria-label="{{ __('Modifier :name', ['name' => $patient->full_name]) }}"
-                                                    class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300">
+                                                    class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300 data-loading:animate-pulse">
                                                     <i data-lucide="pencil" class="h-5 w-5" aria-hidden="true"></i>
                                                 </button>
                                                 <button type="button"
-                                                    wire:click="askToDelete('{{ $patient->phone }}')"
+                                                    x-on:click="$dispatch('open-modal', { name: 'patient-delete', id: @js($patient->phone), label: @js($patient->full_name) })"
                                                     title="{{ __('Supprimer le patient') }}"
                                                     aria-label="{{ __('Supprimer :name', ['name' => $patient->full_name]) }}"
                                                     class="rounded-md p-2 text-gray-500 transition hover:bg-accent-50 hover:text-accent-700 dark:text-gray-400 dark:hover:bg-accent-900/30 dark:hover:text-accent-300">
@@ -396,17 +367,26 @@ new class extends Component {
             </div>
         </main>
 
-        @if ($showForm)
-            <div class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-gray-900/50 p-4"
-                role="dialog" aria-modal="true" aria-labelledby="patient-form-title" wire:key="patient-form-modal">
-                <div class="my-auto w-full max-w-2xl rounded-xl bg-white shadow-xl dark:bg-gray-800">
+        <x-modal name="patient-form" max-width="2xl" :reset-on-close="true" :centered="true" wire:key="patient-form-modal">
+            <div wire:loading.flex wire:target="prepareCreate,editPatient" class="w-full p-6"
+                role="status" aria-label="{{ __('Loading patient form') }}">
+                <div class="animate-pulse space-y-4" aria-hidden="true">
+                    <div class="h-6 w-1/3 rounded bg-gray-200 dark:bg-gray-700"></div>
+                    <div class="h-4 w-2/3 rounded bg-gray-200 dark:bg-gray-700"></div>
+                    <div class="h-10 rounded bg-gray-200 dark:bg-gray-700"></div>
+                    <div class="h-10 rounded bg-gray-200 dark:bg-gray-700"></div>
+                    <div class="h-24 rounded bg-gray-200 dark:bg-gray-700"></div>
+                </div>
+            </div>
+            <div wire:loading.remove wire:target="prepareCreate,editPatient" class="w-full"
+                role="dialog" aria-modal="true" aria-labelledby="patient-form-title">
                     <form wire:submit="savePatient">
                         <div
                             class="flex items-center justify-between border-b border-gray-200 px-6 py-4 dark:border-gray-700">
                             <h2 id="patient-form-title" class="text-lg font-semibold text-gray-900 dark:text-white">
                                 {{ $editingPhone === null ? __('Ajouter un patient') : __('Modifier le patient') }}
                             </h2>
-                            <button type="button" wire:click="closeForm" aria-label="{{ __('Fermer') }}"
+                            <button type="button" x-on:click="$dispatch('close')" aria-label="{{ __('Fermer') }}"
                                 class="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700">
                                 <i data-lucide="x" class="h-5 w-5" aria-hidden="true"></i>
                             </button>
@@ -482,44 +462,41 @@ new class extends Component {
                             </label>
                         </div>
                         <div class="flex justify-end gap-3 border-t border-gray-200 px-6 py-4 dark:border-gray-700">
-                            <button type="button" wire:click="closeForm"
+                            <button type="button" x-on:click="$dispatch('close')"
                                 class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">
                                 {{ __('Annuler') }}
                             </button>
-                            <button type="submit" wire:loading.attr="disabled" wire:target="savePatient"
-                                class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
+                            <button type="submit" @disabled(!$formReady) wire:loading.attr="disabled"
+                                wire:target="prepareCreate,editPatient,savePatient"
+                                class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60 data-loading:opacity-60">
                                 <span wire:loading.remove wire:target="savePatient">{{ __('Enregistrer') }}</span>
                                 <span wire:loading wire:target="savePatient">{{ __('Enregistrement…') }}</span>
                             </button>
                         </div>
                     </form>
-                </div>
             </div>
-        @endif
+        </x-modal>
 
-        @if ($showDeleteConfirmation)
-            <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4" role="dialog"
-                aria-modal="true" aria-labelledby="delete-patient-title" wire:key="patient-delete-modal">
-                <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800">
+        <x-modal name="patient-delete" max-width="md" :reset-on-close="true" :centered="true" wire:key="patient-delete-modal">
+            <section role="dialog" aria-modal="true" aria-labelledby="delete-patient-title" class="w-full p-6">
                     <h2 id="delete-patient-title" class="text-lg font-semibold text-gray-900 dark:text-white">
                         {{ __('Supprimer ce patient ?') }}
                     </h2>
                     <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">
-                        {{ __('Le dossier de :name sera supprimé.', ['name' => $pendingDeleteName]) }}
+                        {{ __('Le dossier de') }} <span x-text="payload.label"></span> {{ __('sera supprimé.') }}
                     </p>
                     <div class="mt-6 flex justify-end gap-3">
-                        <button type="button" wire:click="closeDeleteConfirmation"
+                        <button type="button" x-on:click="$dispatch('close')"
                             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">
                             {{ __('Annuler') }}
                         </button>
-                        <button type="button" wire:click="deletePatient" wire:loading.attr="disabled"
+                        <button type="button" x-on:click="$wire.deletePatient(payload.id)" wire:loading.attr="disabled"
                             wire:target="deletePatient"
                             class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
                             <span wire:loading.remove wire:target="deletePatient">{{ __('Supprimer') }}</span>
                             <span wire:loading wire:target="deletePatient">{{ __('Suppression…') }}</span>
                         </button>
                     </div>
-                </div>
-            </div>
-        @endif
+            </section>
+        </x-modal>
     </div>

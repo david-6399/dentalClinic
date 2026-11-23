@@ -28,11 +28,10 @@ new class extends Component
 
     public string $statusFilter = '';
 
-    public bool $showForm = false;
-
-    public bool $showCancelForm = false;
-
     public ?int $editingId = null;
+
+    #[Locked]
+    public bool $formReady = false;
 
     public ?int $patientId = null;
 
@@ -55,9 +54,6 @@ new class extends Component
     public string $cancellationReason = '';
 
     public string $notification = '';
-
-    #[Locked]
-    public ?int $cancellingId = null;
 
     #[Computed]
     public function paginatedAppointments(): LengthAwarePaginator
@@ -180,11 +176,11 @@ new class extends Component
         $this->patientId = null;
     }
 
-    public function openCreateForm(): void
+    public function prepareCreate(): void
     {
         $this->resetForm();
         $this->appointmentDate = Carbon::now('Africa/Algiers')->toDateString();
-        $this->showForm = true;
+        $this->formReady = true;
     }
 
     public function editAppointment(int $id, AppointmentService $appointments): void
@@ -207,7 +203,7 @@ new class extends Component
             );
         $this->source = $appointment->source;
         $this->notes = $appointment->notes ?? '';
-        $this->showForm = true;
+        $this->formReady = true;
     }
 
     public function selectPatient(int $id): void
@@ -249,6 +245,10 @@ new class extends Component
 
     public function saveAppointment(AppointmentService $appointments): void
     {
+        if (! $this->formReady) {
+            throw new \LogicException('The appointment form is not ready.');
+        }
+
         $data = [
             'patient_id' => $this->patientId,
             'service_id' => $this->serviceId,
@@ -290,21 +290,14 @@ new class extends Component
             return;
         }
 
-        $this->closeForm();
+        $this->resetForm();
+        $this->dispatch('close-modal', name: 'appointment-form');
         $this->resetPage();
         $this->notification = $message;
     }
 
     public function changeAppointmentStatus(int $id, string $status, AppointmentService $appointments): void
     {
-        if ($status === 'cancelled') {
-            $this->cancellingId = $id;
-            $this->cancellationReason = '';
-            $this->showCancelForm = true;
-
-            return;
-        }
-
         try {
             $appointments->changeStatus($appointments->find($id), $status);
             $this->notification = __('Statut du rendez-vous modifié.');
@@ -313,20 +306,18 @@ new class extends Component
         }
     }
 
-    public function confirmCancellation(AppointmentService $appointments): void
+    public function cancelAppointment(int $id, AppointmentService $appointments): void
     {
         $this->validate(['cancellationReason' => ['required', 'string', 'max:2000']]);
 
-        if ($this->cancellingId === null) {
-            return;
-        }
-
         $appointments->changeStatus(
-            $appointments->find($this->cancellingId),
+            $appointments->find($id),
             'cancelled',
             $this->cancellationReason,
         );
-        $this->closeCancelForm();
+        $this->cancellationReason = '';
+        $this->resetValidation('cancellationReason');
+        $this->dispatch('close-modal', name: 'appointment-cancel');
         $this->notification = __('Rendez-vous annulé.');
     }
 
@@ -337,21 +328,7 @@ new class extends Component
         $this->notification = __('Rendez-vous supprimé.');
     }
 
-    public function closeForm(): void
-    {
-        $this->showForm = false;
-        $this->resetForm();
-    }
-
-    public function closeCancelForm(): void
-    {
-        $this->showCancelForm = false;
-        $this->cancellingId = null;
-        $this->cancellationReason = '';
-        $this->resetValidation('cancellationReason');
-    }
-
-    private function resetForm(): void
+    public function resetForm(): void
     {
         $this->resetValidation();
         $this->editingId = null;
@@ -364,6 +341,8 @@ new class extends Component
         $this->editingOutsideSchedule = false;
         $this->source = 'phone';
         $this->notes = '';
+        $this->cancellationReason = '';
+        $this->formReady = false;
     }
 
     public function render()
@@ -412,7 +391,7 @@ new class extends Component
                     <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Review and manage upcoming patient visits.
                     </p>
                 </div>
-                <button wire:click="openCreateForm"
+                <button x-on:click="$dispatch('open-modal', 'appointment-form'); $wire.prepareCreate()"
                     class="inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2">
                     <i data-lucide="plus" class="h-4 w-4"></i>
                     New appointment
@@ -505,12 +484,12 @@ new class extends Component
                                 </div>
                             </dl>
                             <div class="mt-3 flex justify-end gap-2 border-t border-gray-100 pt-2 dark:border-gray-700">
-                                <button wire:click="editAppointment({{ $appointment->id }})"
-                                    class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/50">
+                                <button x-on:click="$dispatch('open-modal', 'appointment-form'); $wire.editAppointment({{ $appointment->id }})"
+                                    class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/50 data-loading:animate-pulse">
                                     <i data-lucide="pencil" class="h-4 w-4"></i> Edit
                                 </button>
                                 <select aria-label="Change appointment status"
-                                    wire:change="changeAppointmentStatus({{ $appointment->id }}, $event.target.value)"
+                                    x-on:change="$event.target.value === 'cancelled' ? $dispatch('open-modal', { name: 'appointment-cancel', id: {{ $appointment->id }}, label: @js($appointment->patient->full_name) }) : ($event.target.value !== '' && $wire.changeAppointmentStatus({{ $appointment->id }}, $event.target.value)); $event.target.value = ''"
                                     class="rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
                                     <option value="">Change status</option>
                                     <option value="confirmed">Confirm</option>
@@ -593,10 +572,10 @@ new class extends Component
                                     </td>
                                     <td class="whitespace-nowrap px-6 py-4">
                                         <div class="flex justify-end gap-1">
-                                            <button wire:click="editAppointment({{ $appointment->id }})"
+                                            <button x-on:click="$dispatch('open-modal', 'appointment-form'); $wire.editAppointment({{ $appointment->id }})"
                                                 title="Edit appointment"
                                                 aria-label="Edit appointment for {{ $appointment->patient->full_name }}"
-                                                class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300">
+                                                class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300 data-loading:animate-pulse">
                                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none"
                                                     viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"
                                                     class="size-5">
@@ -606,7 +585,7 @@ new class extends Component
 
                                             </button>
                                             <select aria-label="Change appointment status"
-                                                wire:change="changeAppointmentStatus({{ $appointment->id }}, $event.target.value)"
+                                                x-on:change="$event.target.value === 'cancelled' ? $dispatch('open-modal', { name: 'appointment-cancel', id: {{ $appointment->id }}, label: @js($appointment->patient->full_name) }) : ($event.target.value !== '' && $wire.changeAppointmentStatus({{ $appointment->id }}, $event.target.value)); $event.target.value = ''"
                                                 class="max-w-32 rounded-md border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
                                                 <option value="">Status</option>
                                                 <option value="confirmed">Confirm</option>
@@ -675,17 +654,27 @@ new class extends Component
         </div>
     </main>
 
-    @if ($showForm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4"
-            wire:click.self="closeForm" role="dialog" aria-modal="true" aria-labelledby="appointment-form-title">
-            <section class="w-full max-w-xl rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800">
+    <x-modal name="appointment-form" max-width="xl" :reset-on-close="true" :centered="true" wire:key="appointment-form-modal">
+        <div wire:loading.flex wire:target="prepareCreate,editAppointment" class="w-full p-6"
+            role="status" aria-label="Loading appointment form">
+            <div class="animate-pulse w-full space-y-4" aria-hidden="true">
+                <div class="h-6 w-1/3 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-4 w-2/3 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-10 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-10 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-24 rounded bg-gray-200 dark:bg-gray-700"></div>
+            </div>
+        </div>
+
+        <section wire:loading.remove wire:target="prepareCreate,editAppointment"
+            class="w-full p-6" role="dialog" aria-modal="true" aria-labelledby="appointment-form-title">
                 <div class="mb-5 flex items-start justify-between gap-4">
                     <div>
                         <h2 id="appointment-form-title" class="text-lg font-semibold text-gray-900 dark:text-white">
                             {{ $editingId ? 'Edit appointment' : 'New appointment' }}</h2>
                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Enter the patient visit details.</p>
                     </div>
-                    <button wire:click="closeForm"
+                    <button type="button" x-on:click="$dispatch('close')"
                         class="rounded-md p-1 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
                         aria-label="Close form"><i data-lucide="x" class="h-5 w-5"></i></button>
                 </div>
@@ -827,11 +816,11 @@ new class extends Component
                         </div>
                     </div>
                     <div class="flex justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
-                        <button type="button" wire:click="closeForm"
+                        <button type="button" x-on:click="$dispatch('close')"
                             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">Cancel</button>
-                        <button type="submit"
-                            wire:loading.attr="disabled"
-                            class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
+                        <button type="submit" @disabled(!$formReady)
+                            wire:loading.attr="disabled" wire:target="prepareCreate,editAppointment,saveAppointment"
+                            class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60 data-loading:opacity-60">
                             <i data-lucide="check" class="h-4 w-4"></i>
                             <span wire:loading.remove wire:target="saveAppointment">{{ $editingId ? 'Save changes' : 'Create appointment' }}</span>
                             <span wire:loading wire:target="saveAppointment">Saving…</span>
@@ -839,15 +828,14 @@ new class extends Component
                     </div>
                 </form>
             </section>
-        </div>
-    @endif
+    </x-modal>
 
-    @if ($showCancelForm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4"
-            wire:click.self="closeCancelForm" role="dialog" aria-modal="true" aria-labelledby="cancel-appointment-title">
-            <section class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800">
-                <h2 id="cancel-appointment-title" class="text-lg font-semibold text-gray-900 dark:text-white">Cancel appointment</h2>
-                <form wire:submit="confirmCancellation" class="mt-4 space-y-4">
+    <x-modal name="appointment-cancel" max-width="md" :reset-on-close="true" :centered="true" wire:key="appointment-cancel-modal">
+            <section role="dialog" aria-modal="true" aria-labelledby="cancel-appointment-title" class="w-full p-6">
+                <h2 id="cancel-appointment-title" class="text-lg font-semibold text-gray-900 dark:text-white">
+                    Cancel appointment <span x-text="payload.label"></span>
+                </h2>
+                <form x-on:submit.prevent="$wire.cancelAppointment(payload.id)" class="mt-4 space-y-4">
                     <div>
                         <label for="cancellationReason"
                             class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Cancellation reason</label>
@@ -858,16 +846,15 @@ new class extends Component
                         @enderror
                     </div>
                     <div class="flex justify-end gap-3">
-                        <button type="button" wire:click="closeCancelForm"
+                        <button type="button" x-on:click="$dispatch('close')"
                             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200">Keep appointment</button>
-                        <button type="submit" wire:loading.attr="disabled"
-                            class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
-                            <span wire:loading.remove wire:target="confirmCancellation">Confirm cancellation</span>
-                            <span wire:loading wire:target="confirmCancellation">Saving…</span>
+                        <button type="submit" wire:loading.attr="disabled" wire:target="cancelAppointment"
+                            class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60 data-loading:opacity-60">
+                            <span wire:loading.remove wire:target="cancelAppointment">Confirm cancellation</span>
+                            <span wire:loading wire:target="cancelAppointment">Saving…</span>
                         </button>
                     </div>
                 </form>
             </section>
-        </div>
-    @endif
+    </x-modal>
 </div>

@@ -21,15 +21,8 @@ new class extends Component
 
     public string $activeFilter = '';
 
-    public bool $showForm = false;
-
-    public bool $showDeleteConfirmation = false;
-
     #[Locked]
-    public ?int $pendingDeleteId = null;
-
-    #[Locked]
-    public string $pendingDeleteName = '';
+    public bool $formReady = false;
 
     public CatalogServiceForm $form;
 
@@ -63,21 +56,25 @@ new class extends Component
         $this->resetPage();
     }
 
-    public function openCreateForm(): void
+    public function prepareCreate(): void
     {
         $this->resetForm();
-        $this->showForm = true;
+        $this->formReady = true;
     }
 
     public function editService(int $id, CatalogService $catalog): void
     {
         $this->resetForm();
         $this->form->setService($catalog->find($id));
-        $this->showForm = true;
+        $this->formReady = true;
     }
 
     public function saveService(CatalogService $catalog): void
     {
+        if (! $this->formReady) {
+            throw new \LogicException('The service form is not ready.');
+        }
+
         $data = $this->form->validate();
 
         if (($data['description'] ?? null) === '') {
@@ -103,7 +100,8 @@ new class extends Component
             return;
         }
 
-        $this->closeForm();
+        $this->resetForm();
+        $this->dispatch('close-modal', name: 'service-form');
         $this->resetPage();
         $this->dispatch('service-notification', message: $message);
     }
@@ -124,22 +122,10 @@ new class extends Component
             : __('Service désactivé.'));
     }
 
-    public function askToDelete(int $id, CatalogService $catalog): void
+    public function deleteService(int $id, CatalogService $catalog): void
     {
-        $service = $catalog->find($id);
-        $this->pendingDeleteId = $service->id;
-        $this->pendingDeleteName = $service->name;
-        $this->showDeleteConfirmation = true;
-    }
-
-    public function deleteService(CatalogService $catalog): void
-    {
-        if (! $this->showDeleteConfirmation || $this->pendingDeleteId === null) {
-            return;
-        }
-
         try {
-            $catalog->delete($catalog->find($this->pendingDeleteId));
+            $catalog->delete($catalog->find($id));
         } catch (QueryException $exception) {
             report($exception);
             $this->dispatch('service-notification', message: __('Impossible de supprimer le service.'));
@@ -147,28 +133,16 @@ new class extends Component
             return;
         }
 
-        $this->closeDeleteConfirmation();
+        $this->dispatch('close-modal', name: 'service-delete');
         $this->resetPage();
         $this->dispatch('service-notification', message: __('Service supprimé avec succès.'));
     }
 
-    public function closeForm(): void
-    {
-        $this->showForm = false;
-        $this->resetForm();
-    }
-
-    public function closeDeleteConfirmation(): void
-    {
-        $this->showDeleteConfirmation = false;
-        $this->pendingDeleteId = null;
-        $this->pendingDeleteName = '';
-    }
-
-    private function resetForm(): void
+    public function resetForm(): void
     {
         $this->resetValidation();
         $this->form->reset();
+        $this->formReady = false;
     }
 
     public function render()
@@ -195,7 +169,7 @@ new class extends Component
                         {{ __('Gérez les soins, les tarifs et les praticiens associés.') }}
                     </p>
                 </div>
-                <button type="button" wire:click="openCreateForm"
+                <button type="button" x-on:click="$dispatch('open-modal', 'service-form'); $wire.prepareCreate()"
                     class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 sm:w-auto">
                     <i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>
                     {{ __('Ajouter un soin') }}
@@ -273,12 +247,12 @@ new class extends Component
                                         </p>
                                     </div>
                                     <div class="flex gap-1">
-                                        <button type="button" wire:click="editService({{ $service->id }})"
+                                        <button type="button" x-on:click="$dispatch('open-modal', 'service-form'); $wire.editService({{ $service->id }})"
                                             aria-label="{{ __('Modifier :name', ['name' => $service->name]) }}"
-                                            class="rounded-md p-2 text-gray-500 hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300">
+                                            class="rounded-md p-2 text-gray-500 hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300 data-loading:animate-pulse">
                                             <i data-lucide="pencil" class="h-5 w-5" aria-hidden="true"></i>
                                         </button>
-                                        <button type="button" wire:click="askToDelete({{ $service->id }})"
+                                        <button type="button" x-on:click="$dispatch('open-modal', { name: 'service-delete', id: {{ $service->id }}, label: @js($service->name) })"
                                             aria-label="{{ __('Supprimer :name', ['name' => $service->name]) }}"
                                             class="rounded-md p-2 text-gray-500 hover:bg-accent-50 hover:text-accent-700 dark:text-gray-400 dark:hover:bg-accent-900/30 dark:hover:text-accent-300">
                                             <i data-lucide="trash-2" class="h-5 w-5" aria-hidden="true"></i>
@@ -351,12 +325,12 @@ new class extends Component
                                         </td>
                                         <td class="whitespace-nowrap px-6 py-4">
                                             <div class="flex justify-end gap-1">
-                                                <button type="button" wire:click="editService({{ $service->id }})"
+                                                <button type="button" x-on:click="$dispatch('open-modal', 'service-form'); $wire.editService({{ $service->id }})"
                                                     aria-label="{{ __('Modifier :name', ['name' => $service->name]) }}"
-                                                    class="rounded-md p-2 text-gray-500 hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300">
+                                                    class="rounded-md p-2 text-gray-500 hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300 data-loading:animate-pulse">
                                                     <i data-lucide="pencil" class="h-5 w-5" aria-hidden="true"></i>
                                                 </button>
-                                                <button type="button" wire:click="askToDelete({{ $service->id }})"
+                                                <button type="button" x-on:click="$dispatch('open-modal', { name: 'service-delete', id: {{ $service->id }}, label: @js($service->name) })"
                                                     aria-label="{{ __('Supprimer :name', ['name' => $service->name]) }}"
                                                     class="rounded-md p-2 text-gray-500 hover:bg-accent-50 hover:text-accent-700 dark:text-gray-400 dark:hover:bg-accent-900/30 dark:hover:text-accent-300">
                                                     <i data-lucide="trash-2" class="h-5 w-5" aria-hidden="true"></i>
@@ -410,10 +384,21 @@ new class extends Component
         </div>
     </main>
 
-    @if ($showForm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4"
-            wire:click.self="closeForm" role="dialog" aria-modal="true" aria-labelledby="service-form-title">
-            <section class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl dark:bg-gray-800 sm:p-6">
+    <x-modal name="service-form" max-width="xl" :reset-on-close="true" :centered="true" wire:key="service-form-modal">
+        <div wire:loading.flex wire:target="prepareCreate,editService" class="w-full p-6"
+            role="status" aria-label="{{ __('Loading service form') }}">
+            <div class="animate-pulse w-full space-y-4" aria-hidden="true">
+                <div class="h-6 w-1/3 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-4 w-2/3 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-10 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-10 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-24 rounded bg-gray-200 dark:bg-gray-700"></div>
+            </div>
+        </div>
+
+        <section wire:loading.remove wire:target="prepareCreate,editService"
+            class="max-h-[90vh] w-full overflow-y-auto p-5 sm:p-6"
+            role="dialog" aria-modal="true" aria-labelledby="service-form-title">
                 <div class="mb-5 flex items-start justify-between gap-4">
                     <div>
                         <h2 id="service-form-title" class="text-lg font-semibold text-gray-900 dark:text-white">
@@ -423,7 +408,7 @@ new class extends Component
                             {{ __('Renseignez le soin et les praticiens concernés.') }}
                         </p>
                     </div>
-                    <button type="button" wire:click="closeForm" aria-label="{{ __('Fermer') }}"
+                    <button type="button" x-on:click="$dispatch('close')" aria-label="{{ __('Fermer') }}"
                         class="rounded-md p-1 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700">
                         <i data-lucide="x" class="h-5 w-5" aria-hidden="true"></i>
                     </button>
@@ -494,44 +479,41 @@ new class extends Component
                         @enderror
                     </fieldset>
                     <div class="flex justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
-                        <button type="button" wire:click="closeForm"
+                        <button type="button" x-on:click="$dispatch('close')"
                             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">
                             {{ __('Annuler') }}
                         </button>
-                        <button type="submit" wire:loading.attr="disabled" wire:target="saveService"
-                            class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
+                        <button type="submit" @disabled(!$formReady) wire:loading.attr="disabled"
+                            wire:target="prepareCreate,editService,saveService"
+                            class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60 data-loading:opacity-60">
                             <span wire:loading.remove wire:target="saveService">{{ __('Enregistrer') }}</span>
                             <span wire:loading wire:target="saveService">{{ __('Enregistrement…') }}</span>
                         </button>
                     </div>
                 </form>
-            </section>
-        </div>
-    @endif
+        </section>
+    </x-modal>
 
-    @if ($showDeleteConfirmation)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4"
-            role="dialog" aria-modal="true" aria-labelledby="service-delete-title">
-            <section class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800">
+    <x-modal name="service-delete" max-width="md" :reset-on-close="true" :centered="true" wire:key="service-delete-modal">
+        <section role="dialog" aria-modal="true" aria-labelledby="service-delete-title" class="w-full p-6">
                 <h2 id="service-delete-title" class="text-lg font-semibold text-gray-900 dark:text-white">
                     {{ __('Supprimer ce soin ?') }}
                 </h2>
                 <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">
-                    {{ __('Le soin « :name » sera supprimé.', ['name' => $pendingDeleteName]) }}
+                    {{ __('Le soin «') }} <span x-text="payload.label"></span> {{ __('» sera supprimé.') }}
                 </p>
                 <div class="mt-6 flex justify-end gap-3">
-                    <button type="button" wire:click="closeDeleteConfirmation"
+                    <button type="button" x-on:click="$dispatch('close')"
                         class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">
                         {{ __('Annuler') }}
                     </button>
-                    <button type="button" wire:click="deleteService" wire:loading.attr="disabled"
+                    <button type="button" x-on:click="$wire.deleteService(payload.id)" wire:loading.attr="disabled"
                         wire:target="deleteService"
                         class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
                         <span wire:loading.remove wire:target="deleteService">{{ __('Supprimer') }}</span>
                         <span wire:loading wire:target="deleteService">{{ __('Suppression…') }}</span>
                     </button>
                 </div>
-            </section>
-        </div>
-    @endif
+        </section>
+    </x-modal>
 </div>

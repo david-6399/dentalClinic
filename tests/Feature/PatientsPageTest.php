@@ -1,6 +1,5 @@
 <?php
 
-use App\Livewire\Patients\Index;
 use App\Models\Patient;
 use App\Models\User;
 use Livewire\Livewire;
@@ -14,8 +13,8 @@ it('renders the patient directory through its existing dashboard page', function
 });
 
 it('creates a patient from the form and normalizes its phone', function () {
-    Livewire::test(Index::class)
-        ->call('openCreateForm')
+    Livewire::test('pages::dashboard.patient')
+        ->call('prepareCreate')
         ->set('form.first_name', 'Amel')
         ->set('form.last_name', 'Bensaid')
         ->set('form.phone', '0555 12 34 56')
@@ -26,7 +25,7 @@ it('creates a patient from the form and normalizes its phone', function () {
         ->set('form.notes', '')
         ->call('savePatient')
         ->assertHasNoErrors()
-        ->assertSet('showForm', false)
+        ->assertDispatched('close-modal', name: 'patient-form')
         ->assertDispatched('patient-notification');
 
     $this->assertDatabaseHas('patients', [
@@ -49,7 +48,7 @@ it('searches patients by their name or phone', function () {
         'phone' => '0777123456',
     ]);
 
-    Livewire::test(Index::class)
+    Livewire::test('pages::dashboard.patient')
         ->set('search', 'Haddad')
         ->assertSee('Karim Haddad')
         ->assertDontSee('Amel Bensaid')
@@ -61,14 +60,20 @@ it('searches patients by their name or phone', function () {
 it('shows duplicate-phone validation in French in the form', function () {
     Patient::factory()->create(['phone' => '0555123456']);
 
-    Livewire::test(Index::class)
-        ->call('openCreateForm')
+    Livewire::test('pages::dashboard.patient')
+        ->call('prepareCreate')
         ->set('form.first_name', 'Amel')
         ->set('form.last_name', 'Bensaid')
         ->set('form.phone', '0555 12 34 56')
         ->call('savePatient')
         ->assertHasErrors('form.phone')
-        ->assertSee('Ce numéro est déjà associé à un patient actif.');
+        ->assertSee('Ce numéro est déjà associé à un patient actif.')
+        ->assertSet('formReady', true)
+        ->assertNotDispatched('close-modal')
+        ->call('resetForm')
+        ->assertSet('form.phone', '')
+        ->assertSet('formReady', false)
+        ->assertHasNoErrors();
 });
 
 it('edits a patient using the update request validation rules', function () {
@@ -78,9 +83,12 @@ it('edits a patient using the update request validation rules', function () {
         'phone' => '0555123456',
     ]);
 
-    Livewire::test(Index::class)
+    Livewire::test('pages::dashboard.patient')
         ->call('editPatient', $patient->phone)
-        ->assertSet('showForm', true)
+        ->assertSet('formReady', true)
+        ->assertSet('form.first_name', 'Ines')
+        ->assertSet('form.last_name', 'Kaci')
+        ->assertSet('form.phone', '0555123456')
         ->set('form.first_name', 'Ines Marie')
         ->set('form.last_name', 'Kaci')
         ->set('form.phone', '0555 12 34 56')
@@ -91,6 +99,7 @@ it('edits a patient using the update request validation rules', function () {
         ->set('form.notes', '')
         ->call('savePatient')
         ->assertHasNoErrors()
+        ->assertDispatched('close-modal', name: 'patient-form')
         ->assertDispatched('patient-notification');
 
     $this->assertDatabaseHas('patients', [
@@ -107,13 +116,22 @@ it('requires confirmation before soft deleting a patient', function () {
         'phone' => '0666123456',
     ]);
 
-    Livewire::test(Index::class)
-        ->call('askToDelete', $patient->phone)
-        ->assertSet('showDeleteConfirmation', true)
+    Livewire::test('pages::dashboard.patient')
         ->assertSee('Nadia Saidi')
-        ->call('deletePatient')
-        ->assertSet('showDeleteConfirmation', false)
+        ->call('deletePatient', $patient->phone)
+        ->assertDispatched('close-modal', name: 'patient-delete')
         ->assertDispatched('patient-notification');
 
     $this->assertSoftDeleted('patients', ['id' => $patient->id]);
+});
+
+it('dispatches the named close event from the routed patient form', function () {
+    Livewire::test('pages::dashboard.patient')
+        ->call('prepareCreate')
+        ->set('form.first_name', 'Maya')
+        ->set('form.last_name', 'Ali')
+        ->set('form.phone', '0555123456')
+        ->call('savePatient')
+        ->assertHasNoErrors()
+        ->assertDispatched('close-modal', name: 'patient-form');
 });

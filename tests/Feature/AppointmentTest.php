@@ -85,7 +85,7 @@ it('renders persistent appointments and creates them from the existing page', fu
 
     Livewire::test('pages::dashboard.appointement')
         ->assertSee('Appointment schedule')
-        ->call('openCreateForm')
+        ->call('prepareCreate')
         ->set('patientSearch', $patient->full_name)
         ->call('selectPatient', $patient->id)
         ->assertSet('patientId', $patient->id)
@@ -101,7 +101,7 @@ it('renders persistent appointments and creates them from the existing page', fu
         ->assertSet('source', 'walk_in')
         ->call('saveAppointment')
         ->assertHasNoErrors()
-        ->assertSet('showForm', false)
+        ->assertDispatched('close-modal', name: 'appointment-form')
         ->assertSee('Rendez-vous créé avec succès.')
         ->assertSee($patient->full_name)
         ->assertSee($service->name)
@@ -119,9 +119,12 @@ it('edits an appointment from the same page and resets doctor selection when ser
 
     Livewire::test('pages::dashboard.appointement')
         ->call('editAppointment', $appointment->id)
+        ->assertSet('formReady', true)
         ->assertSet('patientId', $patient->id)
         ->assertSet('serviceId', (string) $service->id)
         ->assertSet('doctorId', (string) $doctor->id)
+        ->assertSeeHtml('value="'.$doctor->id.'"')
+        ->assertSee('09:00')
         ->set('serviceId', (string) $otherService->id)
         ->assertSet('doctorId', '')
         ->set('doctorId', (string) $otherDoctor->id)
@@ -129,7 +132,7 @@ it('edits an appointment from the same page and resets doctor selection when ser
         ->set('notes', 'Updated note')
         ->call('saveAppointment')
         ->assertHasNoErrors()
-        ->assertSet('showForm', false);
+        ->assertDispatched('close-modal', name: 'appointment-form');
 
     expect($appointment->fresh()->starts_at->copy()->setTimezone('Africa/Algiers')->format('H:i'))->toBe('11:00')
         ->and($appointment->fresh()->doctor_id)->toBe($otherDoctor->id)
@@ -144,7 +147,7 @@ it('resets the selected slot when the service, doctor or date changes', function
     $otherService->doctors()->attach($otherDoctor);
 
     Livewire::test('pages::dashboard.appointement')
-        ->call('openCreateForm')
+        ->call('prepareCreate')
         ->set('serviceId', (string) $service->id)
         ->set('doctorId', (string) $doctor->id)
         ->set('appointmentDate', '2026-12-01')
@@ -265,10 +268,46 @@ it('requires a cancellation reason in the page workflow', function () {
     $appointment = app(AppointmentService::class)->create(appointmentTestData($patient, $doctor, $service));
 
     Livewire::test('pages::dashboard.appointement')
-        ->call('changeAppointmentStatus', $appointment->id, 'cancelled')
-        ->assertSet('showCancelForm', true)
-        ->call('confirmCancellation')
-        ->assertHasErrors(['cancellationReason' => 'required']);
+        ->call('cancelAppointment', $appointment->id)
+        ->assertHasErrors(['cancellationReason' => 'required'])
+        ->assertNotDispatched('close-modal')
+        ->set('cancellationReason', 'Patient requested cancellation.')
+        ->call('cancelAppointment', $appointment->id)
+        ->assertHasNoErrors()
+        ->assertDispatched('close-modal', name: 'appointment-cancel');
 
-    expect($appointment->fresh()->status)->toBe('confirmed');
+    expect($appointment->fresh()->status)->toBe('cancelled');
+});
+
+it('keeps the appointment form open on validation failure and resets it on manual close', function () {
+    Livewire::test('pages::dashboard.appointement')
+        ->call('prepareCreate')
+        ->call('saveAppointment')
+        ->assertHasErrors(['patient_id'])
+        ->assertSet('formReady', true)
+        ->assertNotDispatched('close-modal')
+        ->call('resetForm')
+        ->assertSet('patientId', null)
+        ->assertSet('appointmentDate', '')
+        ->assertSet('formReady', false)
+        ->assertHasNoErrors();
+});
+
+it('keeps the appointment form open when its selected slot becomes unavailable', function () {
+    [$bookedPatient, $doctor, $service] = appointmentTestSetup();
+    app(AppointmentService::class)->create(appointmentTestData($bookedPatient, $doctor, $service));
+    $patient = Patient::factory()->create();
+
+    Livewire::test('pages::dashboard.appointement')
+        ->call('prepareCreate')
+        ->set('patientId', $patient->id)
+        ->set('serviceId', (string) $service->id)
+        ->set('doctorId', (string) $doctor->id)
+        ->set('appointmentDate', '2026-12-01')
+        ->set('appointmentTime', '09:00')
+        ->call('saveAppointment')
+        ->assertSet('formReady', true)
+        ->assertHasErrors('appointment_time')
+        ->assertNotDispatched('close-modal')
+        ->assertSee('Ce praticien est déjà réservé sur ce créneau.');
 });

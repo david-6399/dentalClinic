@@ -32,7 +32,7 @@ it('creates a service from the existing page and associates selected doctors', f
     $doctor = Doctor::factory()->create(['name' => 'Dr. Karim Haddad']);
 
     Livewire::test('pages::dashboard.service')
-        ->call('openCreateForm')
+        ->call('prepareCreate')
         ->set('form.name', 'Consultation')
         ->set('form.description', 'Examen initial.')
         ->set('form.duration_minutes', '20')
@@ -40,7 +40,7 @@ it('creates a service from the existing page and associates selected doctors', f
         ->set('form.doctor_ids', [(string) $doctor->id])
         ->call('saveService')
         ->assertHasNoErrors()
-        ->assertSet('showForm', false)
+        ->assertDispatched('close-modal', name: 'service-form')
         ->assertDispatched('service-notification');
 
     $service = Service::query()->where('slug', 'consultation')->firstOrFail();
@@ -59,6 +59,8 @@ it('shows only active doctors and disabled linked inactive or archived doctors i
 
     Livewire::test('pages::dashboard.service')
         ->call('editService', $service->id)
+        ->assertSet('form.name', $service->name)
+        ->assertSet('form.duration_minutes', (string) $service->duration_minutes)
         ->assertSet('form.doctor_ids', [$activeDoctor->id])
         ->assertSee($activeDoctor->name)
         ->assertSee($inactiveDoctor->name)
@@ -73,11 +75,17 @@ it('shows only active doctors and disabled linked inactive or archived doctors i
 
 it('rejects a service without any selected doctors', function () {
     Livewire::test('pages::dashboard.service')
-        ->call('openCreateForm')
+        ->call('prepareCreate')
         ->set('form.name', 'Soin de carie')
         ->set('form.duration_minutes', '45')
         ->call('saveService')
-        ->assertHasErrors(['form.doctor_ids']);
+        ->assertHasErrors(['form.doctor_ids'])
+        ->assertSet('formReady', true)
+        ->assertNotDispatched('close-modal')
+        ->call('resetForm')
+        ->assertSet('form.name', '')
+        ->assertSet('formReady', false)
+        ->assertHasNoErrors();
 
     expect(Service::query()->count())->toBe(0);
 });
@@ -98,6 +106,7 @@ it('updates service fields and synchronizes its selected doctors', function () {
         ->set('form.doctor_ids', [$doctors[1]->id, $doctors[2]->id])
         ->call('saveService')
         ->assertHasNoErrors()
+        ->assertDispatched('close-modal', name: 'service-form')
         ->assertDispatched('service-notification');
 
     expect($service->fresh()->slug)->toBe('detartrage-approfondi')
@@ -110,11 +119,10 @@ it('toggles service availability and confirms deletion on the same page', functi
     Livewire::test('pages::dashboard.service')
         ->call('toggleService', $service->id)
         ->assertDispatched('service-notification')
-        ->call('askToDelete', $service->id)
-        ->assertSet('showDeleteConfirmation', true)
+        ->assertSee('Supprimer ce soin')
         ->assertSee('Extraction')
-        ->call('deleteService')
-        ->assertSet('showDeleteConfirmation', false)
+        ->call('deleteService', $service->id)
+        ->assertDispatched('close-modal', name: 'service-delete')
         ->assertDispatched('service-notification');
 
     expect($service->fresh()->is_active)->toBeFalse();

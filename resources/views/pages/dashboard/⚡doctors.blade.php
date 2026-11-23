@@ -22,18 +22,12 @@ new class extends Component
 
     public string $statusFilter = DoctorStatus::active->value;
 
-    public bool $showForm = false;
-
-    public bool $showDeleteConfirmation = false;
-
-    #[Locked]
-    public ?int $pendingDeleteId = null;
-
-    public string $pendingDeleteName = '';
-
     public string $forceDeleteError = '';
 
     public ?int $editingId = null;
+
+    #[Locked]
+    public bool $formReady = false;
 
     public DoctorForm $form;
 
@@ -87,11 +81,11 @@ new class extends Component
         $this->resetPage();
     }
 
-    public function openCreateForm(): void
+    public function prepareCreate(): void
     {
         $this->resetForm();
         $this->form->setDefaultSchedules();
-        $this->showForm = true;
+        $this->formReady = true;
     }
 
     public function toggleScheduleDay(int $weekday): void
@@ -116,16 +110,19 @@ new class extends Component
 
     public function editDoctor(int $id): void
     {
-        $doctor = Doctor::query()->with('schedules')->findOrFail($id);
         $this->resetForm();
+        $doctor = Doctor::query()->with('schedules')->findOrFail($id);
         $this->editingId = $doctor->id;
         $this->form->setDoctor($doctor);
-
-        $this->showForm = true;
+        $this->formReady = true;
     }
 
     public function saveDoctor(DoctorService $doctorService): void
     {
+        if (! $this->formReady) {
+            throw new \LogicException('The doctor form is not ready.');
+        }
+
         $data = $this->form->validate();
 
         foreach (['email', 'phone', 'bio'] as $field) {
@@ -146,28 +143,16 @@ new class extends Component
             $message = __('Doctor updated successfully.');
         }
 
-        $this->closeForm();
+        $this->resetForm();
+        $this->dispatch('close-modal', name: 'doctor-form');
         $this->resetPage();
         $this->dispatch('doctor-notification', message: $message);
     }
 
-    public function askToDelete(int $id): void
+    public function deleteDoctor(int $id, DoctorService $doctorService): void
     {
-        $doctor = Doctor::query()->findOrFail($id);
-        $this->pendingDeleteId = $doctor->id;
-        $this->pendingDeleteName = $doctor->name;
-        $this->forceDeleteError = '';
-        $this->showDeleteConfirmation = true;
-    }
-
-    public function deleteDoctor(DoctorService $doctorService): void
-    {
-        if (! $this->showDeleteConfirmation || $this->pendingDeleteId === null) {
-            return;
-        }
-
-        $doctorService->delete(Doctor::query()->findOrFail($this->pendingDeleteId));
-        $this->closeDeleteConfirmation();
+        $doctorService->delete(Doctor::query()->findOrFail($id));
+        $this->dispatch('close-modal', name: 'doctor-delete');
         $this->resetPage();
         $this->dispatch('doctor-notification', message: __('Doctor archived'));
     }
@@ -178,44 +163,30 @@ new class extends Component
         $this->dispatch('doctor-notification', message: __('Doctor restored and set to active'));
     }
 
-    public function forceDeleteDoctor(DoctorService $doctorService): void
+    public function forceDeleteDoctor(int $id, DoctorService $doctorService): void
     {
-        if (! $this->showDeleteConfirmation || $this->pendingDeleteId === null) {
-            return;
-        }
+        $this->forceDeleteError = '';
 
         try {
-            $doctorService->forceDelete($this->pendingDeleteId);
+            $doctorService->forceDelete($id);
         } catch (DomainException $exception) {
             $this->forceDeleteError = $exception->getMessage();
 
             return;
         }
 
-        $this->closeDeleteConfirmation();
+        $this->dispatch('close-modal', name: 'doctor-delete');
         $this->resetPage();
         $this->dispatch('doctor-notification', message: __('Doctor permanently deleted'));
     }
 
-    public function closeDeleteConfirmation(): void
-    {
-        $this->showDeleteConfirmation = false;
-        $this->pendingDeleteId = null;
-        $this->pendingDeleteName = '';
-        $this->forceDeleteError = '';
-    }
-
-    public function closeForm(): void
-    {
-        $this->showForm = false;
-        $this->resetForm();
-    }
-
-    private function resetForm(): void
+    public function resetForm(): void
     {
         $this->resetValidation();
         $this->form->reset();
         $this->editingId = null;
+        $this->formReady = false;
+        $this->forceDeleteError = '';
     }
 
     public function render()
@@ -270,7 +241,7 @@ new class extends Component
                     <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Manage your clinic’s doctors and
                         specialties.</p>
                 </div>
-                <button wire:click="openCreateForm"
+                <button x-on:click="$dispatch('open-modal', 'doctor-form'); $wire.prepareCreate()"
                     class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 sm:w-auto">
                     <i data-lucide="plus" class="h-4 w-4"></i> Add doctor
                 </button>
@@ -419,10 +390,10 @@ new class extends Component
                                 </div>
                             @else
                                 <div class="mt-3 flex justify-end gap-2 border-t border-gray-100 pt-2 dark:border-gray-700">
-                                    <button wire:click="editDoctor({{ $doctor->id }})"
-                                        class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/50"><i
+                                    <button x-on:click="$dispatch('open-modal', 'doctor-form'); $wire.editDoctor({{ $doctor->id }})"
+                                        class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/50 data-loading:animate-pulse"><i
                                             data-lucide="pencil" class="h-4 w-4"></i> Edit</button>
-                                    <button wire:click="askToDelete({{ $doctor->id }})"
+                                    <button x-on:click="$dispatch('open-modal', { name: 'doctor-delete', id: {{ $doctor->id }}, label: @js($doctor->name) })"
                                         class="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"><i
                                             data-lucide="archive" class="h-4 w-4"></i> {{ __('Archive') }}</button>
                                 </div>
@@ -530,61 +501,17 @@ new class extends Component
                                                     <i data-lucide="undo-2" class="h-5 w-5"></i>
                                                 </button>
                                             @else
-                                                <button wire:click="editDoctor({{ $doctor->id }})" title="Edit doctor"
+                                                <button x-on:click="$dispatch('open-modal', 'doctor-form'); $wire.editDoctor({{ $doctor->id }})" title="Edit doctor"
                                                     aria-label="Edit {{ $doctor->name }}"
-                                                    class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300"><i
+                                                    class="rounded-md p-2 text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 dark:text-gray-400 dark:hover:bg-primary-950/50 dark:hover:text-primary-300 data-loading:animate-pulse"><i
                                                         data-lucide="pencil" class="h-5 w-5"></i></button>
-                                                <button wire:click="askToDelete({{ $doctor->id }})"
+                                                <button x-on:click="$dispatch('open-modal', { name: 'doctor-delete', id: {{ $doctor->id }}, label: @js($doctor->name) })"
                                                     title="{{ __('Archive doctor') }}"
                                                     aria-label="{{ __('Archive :name', ['name' => $doctor->name]) }}"
                                                     class="rounded-md p-2 text-gray-500 transition hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"><i
                                                         data-lucide="archive" class="h-5 w-5"></i></button>
                                             @endif
 
-                                            @if ($showDeleteConfirmation)
-                                                <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4"
-                                                    wire:click.self="closeDeleteConfirmation" role="dialog" aria-modal="true" aria-labelledby="doctor-delete-title">
-                                                    <section class="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800">
-                                                        <h2 id="doctor-delete-title" class="text-lg font-semibold text-gray-900 dark:text-white">
-                                                            {{ __('Manage doctor :name', ['name' => $pendingDeleteName]) }}
-                                                        </h2>
-                                                        <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">
-                                                            {{ __('Archiving deactivates the doctor and can be reversed later.') }}
-                                                        </p>
-                                                        <div class="mt-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
-                                                            <h3 class="font-medium text-gray-900 dark:text-white">{{ __('Archive') }}</h3>
-                                                            <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                                                                {{ __('The doctor’s service links and appointment history will be preserved.') }}
-                                                            </p>
-                                                            <button wire:click="deleteDoctor" wire:loading.attr="disabled"
-                                                                class="mt-3 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
-                                                                {{ __('Archive doctor') }}
-                                                            </button>
-                                                        </div>
-                                                        <div class="mt-4 rounded-lg border border-accent-200 p-4 dark:border-accent-800">
-                                                            <h3 class="font-medium text-gray-900 dark:text-white">{{ __('Delete permanently') }}</h3>
-                                                            <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                                                                {{ __('This cannot be undone. Doctors with appointment history cannot be permanently deleted.') }}
-                                                            </p>
-                                                            @if ($forceDeleteError !== '')
-                                                                <p role="alert" class="mt-2 text-sm font-medium text-accent-700 dark:text-accent-300">
-                                                                    {{ $forceDeleteError }}
-                                                                </p>
-                                                            @endif
-                                                            <button wire:click="forceDeleteDoctor" wire:loading.attr="disabled"
-                                                                class="mt-3 rounded-lg border border-accent-300 px-4 py-2 text-sm font-semibold text-accent-800 hover:bg-accent-50 dark:border-accent-700 dark:text-accent-200 dark:hover:bg-accent-900/30">
-                                                                {{ __('Delete permanently') }}
-                                                            </button>
-                                                        </div>
-                                                        <div class="mt-5 flex justify-end">
-                                                            <button wire:click="closeDeleteConfirmation"
-                                                                class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">
-                                                                {{ __('Cancel') }}
-                                                            </button>
-                                                        </div>
-                                                    </section>
-                                                </div>
-                                            @endif
                                         </div>
                                     </td>
                                 </tr>
@@ -631,11 +558,64 @@ new class extends Component
         </div>
     </main>
 
-    @if ($showForm)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4"
-            wire:click.self="closeForm" role="dialog" aria-modal="true" aria-labelledby="doctor-form-title">
-            <section
-                class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl dark:bg-gray-800 sm:p-6">
+    <x-modal name="doctor-delete" max-width="lg" :reset-on-close="true" :centered="true" wire:key="doctor-delete-modal">
+        <section role="dialog" aria-modal="true" aria-labelledby="doctor-delete-title" class="w-full p-6">
+            <h2 id="doctor-delete-title" class="text-lg font-semibold text-gray-900 dark:text-white">
+                {{ __('Manage doctor') }} <span x-text="payload.label"></span>
+            </h2>
+            <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">
+                {{ __('Archiving deactivates the doctor and can be reversed later.') }}
+            </p>
+            <div class="mt-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+                <h3 class="font-medium text-gray-900 dark:text-white">{{ __('Archive') }}</h3>
+                <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                    {{ __('The doctor’s service links and appointment history will be preserved.') }}
+                </p>
+                <button x-on:click="$wire.deleteDoctor(payload.id)" wire:loading.attr="disabled"
+                    wire:target="deleteDoctor"
+                    class="mt-3 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60 data-loading:opacity-60">
+                    {{ __('Archive doctor') }}
+                </button>
+            </div>
+            <div class="mt-4 rounded-lg border border-accent-200 p-4 dark:border-accent-800">
+                <h3 class="font-medium text-gray-900 dark:text-white">{{ __('Delete permanently') }}</h3>
+                <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                    {{ __('This cannot be undone. Doctors with appointment history cannot be permanently deleted.') }}
+                </p>
+                @if ($forceDeleteError !== '')
+                    <p role="alert" class="mt-2 text-sm font-medium text-accent-700 dark:text-accent-300">
+                        {{ $forceDeleteError }}
+                    </p>
+                @endif
+                <button x-on:click="$wire.forceDeleteDoctor(payload.id)" wire:loading.attr="disabled"
+                    wire:target="forceDeleteDoctor"
+                    class="mt-3 rounded-lg border border-accent-300 px-4 py-2 text-sm font-semibold text-accent-800 hover:bg-accent-50 dark:border-accent-700 dark:text-accent-200 dark:hover:bg-accent-900/30 data-loading:opacity-60">
+                    {{ __('Delete permanently') }}
+                </button>
+            </div>
+            <div class="mt-5 flex justify-end">
+                <button type="button" x-on:click="$dispatch('close')"
+                    class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">
+                    {{ __('Cancel') }}
+                </button>
+            </div>
+        </section>
+    </x-modal>
+
+    <x-modal name="doctor-form" max-width="xl" :reset-on-close="true" :centered="true" wire:key="doctor-form-modal">
+        <div wire:loading.flex wire:target="prepareCreate,editDoctor"
+            class="w-full p-6" role="status" aria-label="Loading doctor form">
+            <div class="animate-pulse w-full space-y-4" aria-hidden="true">
+                <div class="h-6 w-1/3 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-4 w-2/3 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-10 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-10 rounded bg-gray-200 dark:bg-gray-700"></div>
+                <div class="h-24 rounded bg-gray-200 dark:bg-gray-700"></div>
+            </div>
+        </div>
+        <section wire:loading.remove wire:target="prepareCreate,editDoctor"
+            class="max-h-[90vh] w-full overflow-y-auto p-5 sm:p-6"
+            role="dialog" aria-modal="true" aria-labelledby="doctor-form-title">
                 <div class="mb-5 flex items-start justify-between gap-4">
                     <div>
                         <h2 id="doctor-form-title" class="text-lg font-semibold text-gray-900 dark:text-white">
@@ -643,7 +623,7 @@ new class extends Component
                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Enter the doctor’s professional
                             details.</p>
                     </div>
-                    <button wire:click="closeForm"
+                    <button type="button" x-on:click="$dispatch('close')"
                         class="rounded-md p-1 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
                         aria-label="Close form"><i data-lucide="x" class="h-5 w-5"></i></button>
                 </div>
@@ -837,14 +817,15 @@ new class extends Component
                     </div>
                     <div
                         class="flex flex-col-reverse gap-2 border-t border-gray-200 pt-4 dark:border-gray-700 sm:flex-row sm:justify-end">
-                        <button type="button" wire:click="closeForm"
+                        <button type="button" x-on:click="$dispatch('close')"
                             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">Cancel</button>
-                        <button type="submit" wire:loading.attr="disabled" wire:target="saveDoctor,form.photo"
-                            class="inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"><i
+                        <button type="submit" @disabled(!$formReady) wire:loading.attr="disabled"
+                            wire:target="prepareCreate,editDoctor,saveDoctor,form.photo"
+                            class="inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50 data-loading:opacity-50"><i
                                 data-lucide="check" class="h-4 w-4"></i> Save doctor</button>
                     </div>
                 </form>
             </section>
-        </div>
-    @endif
+        </section>
+    </x-modal>
 </div>

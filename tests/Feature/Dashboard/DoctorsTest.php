@@ -65,17 +65,23 @@ it('resets pagination when search changes', function () {
 
 it('validates required fields when creating a doctor', function () {
     Livewire::test('pages::dashboard.doctors')
-        ->call('openCreateForm')
+        ->call('prepareCreate')
         ->call('saveDoctor')
         ->assertHasErrors([
             'form.name' => 'required',
             'form.specialty' => 'required',
-        ]);
+        ])
+        ->assertSet('formReady', true)
+        ->assertNotDispatched('close-modal')
+        ->call('resetForm')
+        ->assertSet('form.name', '')
+        ->assertSet('formReady', false)
+        ->assertHasNoErrors();
 });
 
 it('shows overlap errors on the schedule block that conflicts', function () {
     Livewire::test('pages::dashboard.doctors')
-        ->call('openCreateForm')
+        ->call('prepareCreate')
         ->set('form.name', 'Dr. Overlap')
         ->set('form.specialty', 'Orthodontiste')
         ->set('form.schedules.1.start_time', '11:00')
@@ -117,7 +123,7 @@ it('copies working hours to working days and shows the schedule summary in the d
 
 it('rejects invalid language codes', function () {
     Livewire::test('pages::dashboard.doctors')
-        ->call('openCreateForm')
+        ->call('prepareCreate')
         ->set('form.name', 'Dr. Invalid Language')
         ->set('form.specialty', 'Orthodontiste')
         ->set('form.languages', ['xx'])
@@ -133,7 +139,7 @@ it('rejects duplicate email addresses', function () {
     ]);
 
     Livewire::test('pages::dashboard.doctors')
-        ->call('openCreateForm')
+        ->call('prepareCreate')
         ->set('form.name', 'Dr. Duplicate Email')
         ->set('form.specialty', 'Implantologue')
         ->set('form.email', 'duplicate@clinic.test')
@@ -143,7 +149,7 @@ it('rejects duplicate email addresses', function () {
 
 it('rejects biographies longer than 1000 characters', function () {
     Livewire::test('pages::dashboard.doctors')
-        ->call('openCreateForm')
+        ->call('prepareCreate')
         ->set('form.name', 'Dr. Long Biography')
         ->set('form.specialty', 'Implantologue')
         ->set('form.bio', str_repeat('a', 1001))
@@ -159,7 +165,7 @@ it('creates a doctor with a photo', function () {
     Storage::fake('public');
 
     Livewire::test('pages::dashboard.doctors')
-        ->call('openCreateForm')
+        ->call('prepareCreate')
         ->set('form.name', 'Dr. Photo Test')
         ->set('form.specialty', 'Endodontics')
         ->set('form.email', 'photo.test@clinic.test')
@@ -189,13 +195,16 @@ it('updates an existing doctor', function () {
 
     Livewire::test('pages::dashboard.doctors')
         ->call('editDoctor', $doctor->id)
+        ->assertSet('form.name', 'Dr. Before Edit')
+        ->assertSet('form.specialty', $doctor->specialty)
         ->assertSet('form.email', 'editing@clinic.test')
         ->assertSet('form.bio', 'Existing biography')
         ->assertSet('form.languages', ['ar', 'en'])
         ->set('form.name', 'Dr. After Edit')
         ->set('form.years_of_experience', '8')
         ->set('form.is_active', false)
-        ->call('saveDoctor');
+        ->call('saveDoctor')
+        ->assertDispatched('close-modal', name: 'doctor-form');
 
     expect($doctor->fresh()->name)->toBe('Dr. After Edit')
         ->and($doctor->fresh()->years_of_experience)->toBe(8)
@@ -206,17 +215,23 @@ it('archives a doctor through the confirmation modal', function () {
     $doctor = Doctor::factory()->create();
 
     Livewire::test('pages::dashboard.doctors')
-        ->call('askToDelete', $doctor->id)
-        ->assertSet('showDeleteConfirmation', true)
+        ->call('deleteDoctor', $doctor->id)
         ->assertSee('Archive')
         ->assertSee('Delete permanently')
-        ->call('deleteDoctor')
-        ->assertSet('showDeleteConfirmation', false)
+        ->assertDispatched('close-modal', name: 'doctor-delete')
         ->assertDispatched('doctor-notification', message: 'Doctor archived');
 
     $this->assertSoftDeleted('doctors', ['id' => $doctor->id]);
     expect(Doctor::query()->find($doctor->id))->toBeNull()
         ->and(Doctor::withTrashed()->findOrFail($doctor->id)->is_active)->toBeFalse();
+});
+
+it('renders one doctor archive dialog for the page regardless of row count', function () {
+    $doctors = Doctor::factory()->count(3)->create();
+
+    $component = Livewire::test('pages::dashboard.doctors');
+
+    expect(substr_count($component->html(), 'id="doctor-delete-title"'))->toBe(1);
 });
 
 it('restores archived doctors from the archived filter', function () {
@@ -258,9 +273,8 @@ it('shows permanent deletion refusal inside the doctor confirmation modal', func
     ]);
 
     Livewire::test('pages::dashboard.doctors')
-        ->call('askToDelete', $doctor->id)
-        ->call('forceDeleteDoctor')
-        ->assertSet('showDeleteConfirmation', true)
+        ->call('forceDeleteDoctor', $doctor->id)
+        ->assertNotDispatched('close-modal')
         ->assertSee('This doctor has appointment history and cannot be permanently deleted.');
 
     expect($doctor->fresh())->not->toBeNull();
