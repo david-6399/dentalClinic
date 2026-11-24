@@ -1,6 +1,9 @@
 <?php
 
 use App\Models\PageSection;
+use App\Livewire\Forms\ClinicSettingsForm;
+use App\Services\ClinicData;
+use App\Services\ClinicHours;
 use App\Services\PageContent;
 use Illuminate\Validation\Rule;
 use Livewire\Component;
@@ -12,6 +15,8 @@ new class extends Component
     public array $sections = [];
 
     public array $drafts = [];
+
+    public ClinicSettingsForm $clinicSettings;
 
     public function rules(): array
     {
@@ -72,6 +77,55 @@ new class extends Component
     public function mount(): void
     {
         $this->sections = PageContent::forPage($this->selectedPage);
+
+        if ($this->canManageClinicSettings()) {
+            $this->clinicSettings->setSettings(
+                ClinicData::all()['clinic'],
+                app(ClinicHours::class),
+            );
+        }
+    }
+
+    public function canManageClinicSettings(): bool
+    {
+        return auth()->user()?->hasRole('admin') ?? false;
+    }
+
+    public function saveClinicSettings(): void
+    {
+        $this->ensureAdmin();
+        $validated = $this->clinicSettings->validate();
+
+        app(ClinicHours::class)->save($validated);
+        $this->clinicSettings->setSettings(
+            ClinicData::all()['clinic'],
+            app(ClinicHours::class),
+        );
+        session()->flash('clinic-settings-saved', __('Clinic contact information and opening hours saved.'));
+    }
+
+    public function toggleClinicScheduleDay(int $weekday): void
+    {
+        $this->ensureAdmin();
+        $this->clinicSettings->toggleScheduleDay($weekday);
+    }
+
+    public function addClinicScheduleBlock(int $weekday): void
+    {
+        $this->ensureAdmin();
+        $this->clinicSettings->addScheduleBlock($weekday);
+    }
+
+    public function removeClinicScheduleBlock(int $index): void
+    {
+        $this->ensureAdmin();
+        $this->clinicSettings->removeScheduleBlock($index);
+    }
+
+    public function copyClinicHoursToOpenDays(): void
+    {
+        $this->ensureAdmin();
+        $this->clinicSettings->copyFirstWorkingDaySchedule();
     }
 
     public function selectPage(string $page): void
@@ -156,6 +210,11 @@ new class extends Component
     public function render()
     {
         return $this->view()->layout('layouts::dashboard');
+    }
+
+    private function ensureAdmin(): void
+    {
+        abort_unless($this->canManageClinicSettings(), 403);
     }
 };
 ?>
@@ -292,6 +351,130 @@ new class extends Component
                                     ])></span>
                                 </button>
                             </div>
+
+                            @if ($selectedPage === 'contact' && $key === 'contact' && $this->canManageClinicSettings())
+                                <div class="border-b border-gray-100 p-4 dark:border-gray-700 sm:px-6 sm:py-5">
+                                    <div class="mb-4">
+                                        <h5 class="text-sm font-semibold text-gray-900 dark:text-white">{{ __('Clinic contact information') }}</h5>
+                                        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                            {{ __('These details are shown on the public contact page, home page, and footer.') }}
+                                        </p>
+                                    </div>
+
+                                    @if (session()->has('clinic-settings-saved'))
+                                        <div role="status" class="mb-4 rounded-lg border border-primary-200 bg-primary-50 px-4 py-3 text-sm font-medium text-primary-800 dark:border-primary-800 dark:bg-primary-900/20 dark:text-primary-300">
+                                            {{ session('clinic-settings-saved') }}
+                                        </div>
+                                    @endif
+
+                                    <div class="grid gap-4 sm:grid-cols-2">
+                                        <div class="sm:col-span-2">
+                                            <label for="clinic-address" class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Address') }}</label>
+                                            <textarea id="clinic-address" rows="2" wire:model="clinicSettings.address"
+                                                class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:ring-primary-900"></textarea>
+                                            @error('clinicSettings.address') <p role="alert" class="mt-1 text-sm text-accent-700">{{ $message }}</p> @enderror
+                                        </div>
+                                        <div>
+                                            <label for="clinic-phone" class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Phone') }}</label>
+                                            <input id="clinic-phone" type="tel" wire:model="clinicSettings.phone"
+                                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:ring-primary-900">
+                                            @error('clinicSettings.phone') <p role="alert" class="mt-1 text-sm text-accent-700">{{ $message }}</p> @enderror
+                                        </div>
+                                        <div>
+                                            <label for="clinic-email" class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Email') }}</label>
+                                            <input id="clinic-email" type="email" wire:model="clinicSettings.email"
+                                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:ring-primary-900">
+                                            @error('clinicSettings.email') <p role="alert" class="mt-1 text-sm text-accent-700">{{ $message }}</p> @enderror
+                                        </div>
+                                    </div>
+
+                                    <fieldset class="mt-6 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+                                        <legend class="text-sm font-semibold text-gray-900 dark:text-white">{{ __('Clinic opening hours') }}</legend>
+                                        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                            <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('All times use local clinic time.') }}</p>
+                                            <button type="button" wire:click="copyClinicHoursToOpenDays"
+                                                class="rounded-md px-2 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/40">
+                                                {{ __('Copy to all open days') }}
+                                            </button>
+                                        </div>
+                                        @if ($clinicSettings->schedules === [])
+                                            <p role="status" class="mb-3 rounded-lg bg-accent-50 px-3 py-2 text-sm text-accent-800 dark:bg-accent-900/20 dark:text-accent-300">
+                                                {{ __('All days are currently closed. You can save this and reopen days later.') }}
+                                            </p>
+                                        @endif
+                                        <div class="space-y-3">
+                                            @foreach (\App\Enums\Weekday::cases() as $weekday)
+                                                @php
+                                                    $dayBlocks = collect($clinicSettings->schedules)
+                                                        ->filter(fn (array $schedule): bool => (int) $schedule['weekday'] === $weekday->value);
+                                                @endphp
+                                                <div wire:key="clinic-hours-day-{{ $weekday->value }}" class="rounded-lg bg-gray-50 p-3 dark:bg-gray-900/40">
+                                                    <label class="flex items-center gap-2 text-sm font-medium text-gray-800 dark:text-gray-200">
+                                                        <input type="checkbox" wire:click="toggleClinicScheduleDay({{ $weekday->value }})"
+                                                            @checked($dayBlocks->isNotEmpty())
+                                                            class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
+                                                        {{ $weekday->label() }}
+                                                    </label>
+                                                    @if ($dayBlocks->isNotEmpty())
+                                                        <div class="mt-3 space-y-3 pl-6">
+                                                            @foreach ($clinicSettings->schedules as $index => $block)
+                                                                @if ((int) $block['weekday'] === $weekday->value)
+                                                                    <div wire:key="clinic-hours-block-{{ $index }}" class="grid grid-cols-1 items-start gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                                                                        <div>
+                                                                            <label for="clinic-hours-start-{{ $index }}" class="mb-1 block text-xs text-gray-500 dark:text-gray-400">{{ __('Start') }}</label>
+                                                                            <input id="clinic-hours-start-{{ $index }}" wire:model="clinicSettings.schedules.{{ $index }}.start_time" type="time"
+                                                                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                                                                            @error("clinicSettings.schedules.$index.start_time") <p role="alert" class="mt-1 text-xs text-accent-700">{{ $message }}</p> @enderror
+                                                                        </div>
+                                                                        <div>
+                                                                            <label for="clinic-hours-end-{{ $index }}" class="mb-1 block text-xs text-gray-500 dark:text-gray-400">{{ __('End') }}</label>
+                                                                            <input id="clinic-hours-end-{{ $index }}" wire:model="clinicSettings.schedules.{{ $index }}.end_time" type="time"
+                                                                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                                                                            @error("clinicSettings.schedules.$index.end_time") <p role="alert" class="mt-1 text-xs text-accent-700">{{ $message }}</p> @enderror
+                                                                        </div>
+                                                                        <button type="button" wire:click="removeClinicScheduleBlock({{ $index }})"
+                                                                            aria-label="{{ __('Remove time block') }}"
+                                                                            class="mt-5 rounded-md px-2 py-2 text-sm text-gray-500 hover:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-700">
+                                                                            <x-heroicon name="x-mark" class="h-4 w-4" />
+                                                                        </button>
+                                                                    </div>
+                                                                @endif
+                                                            @endforeach
+                                                            <button type="button" wire:click="addClinicScheduleBlock({{ $weekday->value }})"
+                                                                class="rounded-md px-2 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/40">
+                                                                {{ __('Add a block') }}
+                                                            </button>
+                                                        </div>
+                                                    @endif
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                        @error('clinicSettings.schedules') <p role="alert" class="mt-2 text-sm text-accent-700">{{ $message }}</p> @enderror
+                                    </fieldset>
+
+                                    <div class="mt-5 grid gap-4 sm:grid-cols-2">
+                                        <div>
+                                            <label for="week-starts-on" class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Week starts on') }}</label>
+                                            <select id="week-starts-on" wire:model="clinicSettings.week_starts_on"
+                                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                                                @foreach (\App\Enums\Weekday::cases() as $weekday)
+                                                    <option value="{{ $weekday->value }}">{{ $weekday->label() }}</option>
+                                                @endforeach
+                                            </select>
+                                            @error('clinicSettings.week_starts_on') <p role="alert" class="mt-1 text-sm text-accent-700">{{ $message }}</p> @enderror
+                                        </div>
+                                    </div>
+
+                                    <div class="mt-5 flex justify-end">
+                                        <button type="button" wire:click="saveClinicSettings" wire:loading.attr="disabled" wire:target="saveClinicSettings"
+                                            class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700 disabled:cursor-wait disabled:opacity-60">
+                                            <x-heroicon name="arrow-path" class="h-4 w-4 animate-spin" wire:loading wire:target="saveClinicSettings" />
+                                            <span wire:loading.remove wire:target="saveClinicSettings">{{ __('Save contact information and hours') }}</span>
+                                            <span wire:loading wire:target="saveClinicSettings">{{ __('Saving...') }}</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            @endif
 
                             <div class="grid gap-4 p-4 sm:grid-cols-2 sm:px-6 sm:py-5">
                                 <div class="sm:col-span-2">

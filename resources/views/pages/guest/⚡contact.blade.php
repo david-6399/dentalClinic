@@ -208,7 +208,7 @@ new class extends Component {
         $data = $this->contactForm->validate();
 
         try {
-            Mail::to(ClinicData::all()['clinic']['email'])->send(new ClinicContactMessage(
+            Mail::to(ClinicData::mailRecipient())->send(new ClinicContactMessage(
                 $data['name'],
                 $data['email'],
                 $data['phone'] ?: null,
@@ -238,8 +238,8 @@ new class extends Component {
             $this->confirmation = [
                 'service' => $appointment->service->name,
                 'doctor' => $appointment->doctor->name,
-                'date' => $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->translatedFormat('l d/m/Y'),
-                'time' => $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->format('H:i'),
+                'date' => $appointment->starts_at->translatedFormat('l d/m/Y'),
+                'time' => $appointment->starts_at->format('H:i'),
                 'duration' => $appointment->service->duration_minutes,
             ];
             $this->notice = '';
@@ -343,7 +343,7 @@ new class extends Component {
                             </div>
                             <div>
                                 <h4>Address</h4>
-                                <p>{{ ClinicData::all()['clinic']['address'] }}</p>
+                                <p>{{ $c['clinic']['address'] }}</p>
                             </div>
                         </div>
 
@@ -357,7 +357,7 @@ new class extends Component {
                             </div>
                             <div>
                                 <h4>Phone</h4>
-                                <a href="tel:{{ ClinicData::all()['clinic']['phone'] }}">{{ ClinicData::all()['clinic']['phone'] }}</a>
+                                <a href="tel:{{ $c['clinic']['phone'] }}">{{ $c['clinic']['phone'] }}</a>
                             </div>
                         </div>
 
@@ -372,7 +372,7 @@ new class extends Component {
                             </div>
                             <div>
                                 <h4>Email</h4>
-                                <a href="mailto:{{ ClinicData::all()['clinic']['email'] }}">{{ ClinicData::all()['clinic']['email'] }}</a>
+                                <a href="mailto:{{ $c['clinic']['email'] }}">{{ $c['clinic']['email'] }}</a>
                             </div>
                         </div>
 
@@ -387,11 +387,16 @@ new class extends Component {
                             <div>
                                 <h4>Opening Hours</h4>
                                 <div class="hours-grid">
-                                    @foreach (ClinicData::all()['clinic']['hours'] as $openingHours)
+                                    @foreach ($c['clinic']['hours'] as $openingHours)
                                         <span class="hours-day">{{ __($openingHours['day']) }}</span>
+
                                         <span class="hours-time {{ $openingHours['hours'] === 'Closed' ? 'closed' : '' }}">
                                             {{ $openingHours['hours'] === 'Closed' ? __('Closed') : $openingHours['hours'] }}
                                         </span>
+{{--                                         
+                                        <span class="hours-time {{ ! $openingHours['is_open'] ? 'closed' : '' }}">
+                                            {{ $openingHours['hours'] }}
+                                        </span> --}}
                                     @endforeach
                                 </div>
                             </div>
@@ -400,7 +405,7 @@ new class extends Component {
 
                     <!-- QUICK ACTION CARDS -->
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px;">
-                        <a href="tel:{{ ClinicData::all()['clinic']['phone'] }}"
+                        <a href="tel:{{ $c['clinic']['phone'] }}"
                             style="background:var(--primary);color:var(--white);border-radius:12px;padding:16px;text-decoration:none;display:flex;align-items:center;gap:10px;transition:background 0.2s;"
                             onmouseover="this.style.background='var(--primary-dark)'"
                             onmouseout="this.style.background='var(--primary)'">
@@ -411,10 +416,10 @@ new class extends Component {
                             </svg>
                             <div>
                                 <div style="font-size:0.75rem;opacity:0.85;">Call Us</div>
-                                <div style="font-weight:700;font-size:0.85rem;">{{ ClinicData::all()['clinic']['phone'] }}</div>
+                                <div style="font-weight:700;font-size:0.85rem;">{{ $c['clinic']['phone'] }}</div>
                             </div>
                         </a>
-                        <a href="mailto:{{ ClinicData::all()['clinic']['email'] }}"
+                        <a href="mailto:{{ $c['clinic']['email'] }}"
                             style="background:var(--soft-accent);color:var(--accent);border-radius:12px;padding:16px;text-decoration:none;display:flex;align-items:center;gap:10px;border:1px solid var(--soft-accent-border);transition:background 0.2s;"
                             onmouseover="this.style.background='var(--soft-cyan)'" onmouseout="this.style.background='var(--soft-accent)'">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"

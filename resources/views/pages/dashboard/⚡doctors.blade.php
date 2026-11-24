@@ -4,6 +4,7 @@ use App\Enums\DoctorStatus;
 use App\Enums\Weekday;
 use App\Livewire\Forms\DoctorForm;
 use App\Models\Doctor;
+use App\Services\ClinicHours;
 use App\Services\DoctorService;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Livewire\Attributes\Computed;
@@ -196,6 +197,10 @@ new class extends Component
 };
 ?>
 
+@php
+    $clinicHours = app(ClinicHours::class);
+@endphp
+
 <div class="flex h-full min-h-0 min-w-0 flex-col">
     <div x-data="{ visible: false, message: '', timeout: null }"
         x-on:doctor-notification.window="message = $event.detail.message; visible = true; clearTimeout(timeout); timeout = setTimeout(() => visible = false, 3000)"
@@ -371,7 +376,7 @@ new class extends Component
                             @if ($statusFilter === DoctorStatus::archived->value)
                                 <div class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-700">
                                     <p class="text-xs text-gray-500 dark:text-gray-400">
-                                        {{ __('Deleted on') }}: {{ $doctor->deleted_at->timezone('Africa/Algiers')->format('d/m/Y H:i') }}
+                                        {{ __('Deleted on') }}: {{ $doctor->deleted_at->format('d/m/Y H:i') }}
                                     </p>
                                     <div class="mt-2 flex flex-wrap gap-1">
                                         @foreach ($doctor->services as $service)
@@ -478,7 +483,7 @@ new class extends Component
                                     </td>
                                     @if ($statusFilter === DoctorStatus::archived->value)
                                         <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-600 dark:text-gray-300">
-                                            {{ $doctor->deleted_at->timezone('Africa/Algiers')->format('d/m/Y H:i') }}
+                                            {{ $doctor->deleted_at->format('d/m/Y H:i') }}
                                         </td>
                                         <td class="px-6 py-4">
                                             <div class="flex max-w-sm flex-wrap gap-1">
@@ -740,6 +745,11 @@ new class extends Component
                                                             @error("form.schedules.$index.end_time")
                                                                 <p role="alert" class="mt-1 text-xs text-accent-700">{{ $message }}</p>
                                                             @enderror
+                                                            @if (! $clinicHours->coversBlock($weekday, $block['start_time'], $block['end_time']))
+                                                                <p role="status" class="mt-1 text-xs text-accent-700 dark:text-accent-300">
+                                                                    {{ __('This block extends outside the clinic opening hours.') }}
+                                                                </p>
+                                                            @endif
                                                         </div>
                                                         <button type="button" wire:click="removeScheduleBlock({{ $index }})"
                                                             aria-label="{{ __('Remove time block') }}"

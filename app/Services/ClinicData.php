@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\ClinicSetting;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 
 class ClinicData
 {
@@ -40,17 +42,18 @@ class ClinicData
 
     public static function all(): array
     {
-        $path = storage_path('app/clinic.json');
-        $modifiedAt = is_file($path) ? @filemtime($path) : false;
-        $cacheKey = 'clinic-data:'.($modifiedAt === false ? 'missing' : $modifiedAt);
-
-        return Cache::remember($cacheKey, now()->addYear(), static function () use ($path): array {
-            $contents = is_readable($path) ? @file_get_contents($path) : false;
-            $data = is_string($contents) ? json_decode($contents, true) : null;
+        return Cache::remember(self::cacheKey(), now()->addYear(), static function (): array {
+            $data = self::readJson();
             $theme = is_array($data['theme'] ?? null) ? $data['theme'] : [];
             $hero = is_array($data['hero'] ?? null) ? $data['hero'] : [];
             $clinic = is_array($data['clinic'] ?? null) ? $data['clinic'] : [];
             $booking = is_array($data['booking'] ?? null) ? $data['booking'] : [];
+            $settings = self::databaseSettings();
+            $hours = app(ClinicHours::class);
+            $clinicEmail = self::validEmail(
+                $clinic['email'] ?? null,
+                self::DEFAULT_CLINIC['email'],
+            );
 
             return [
                 'theme' => [
@@ -63,10 +66,17 @@ class ClinicData
                 ],
                 'clinic' => [
                     'name' => self::validString($clinic['name'] ?? null, self::DEFAULT_CLINIC['name']),
-                    'email' => self::validEmail($clinic['email'] ?? null, self::DEFAULT_CLINIC['email']),
-                    'phone' => self::validString($clinic['phone'] ?? null, self::DEFAULT_CLINIC['phone']),
-                    'address' => self::validString($clinic['address'] ?? null, self::DEFAULT_CLINIC['address']),
-                    'hours' => self::validHours($clinic['hours'] ?? null),
+                    'email' => self::validEmail($settings['email'] ?? null, $clinicEmail),
+                    'phone' => self::validString($settings['phone'] ?? null, self::validString(
+                        $clinic['phone'] ?? null,
+                        self::DEFAULT_CLINIC['phone'],
+                    )),
+                    'address' => self::validString($settings['address'] ?? null, self::validString(
+                        $clinic['address'] ?? null,
+                        self::DEFAULT_CLINIC['address'],
+                    )),
+                    'hours' => $hours->table(),
+                    'hours_summary' => $hours->summary(),
                 ],
                 'booking' => [
                     'min_notice_hours' => self::validInteger(
@@ -92,6 +102,55 @@ class ClinicData
         });
     }
 
+    public static function mailRecipient(): string
+    {
+        $databaseEmail = self::databaseSettings()['email'] ?? null;
+        if (is_string($databaseEmail) && filter_var($databaseEmail, FILTER_VALIDATE_EMAIL)) {
+            return $databaseEmail;
+        }
+
+        $fileEmail = self::readJson()['clinic']['email'] ?? null;
+        if (is_string($fileEmail) && filter_var($fileEmail, FILTER_VALIDATE_EMAIL)) {
+            return $fileEmail;
+        }
+
+        return (string) config('mail.from.address');
+    }
+
+    public static function forgetCache(): void
+    {
+        Cache::forget(self::cacheKey());
+    }
+
+    private static function cacheKey(): string
+    {
+        $path = storage_path('app/clinic.json');
+        $modifiedAt = is_file($path) ? @filemtime($path) : false;
+
+        return 'clinic-data:'.($modifiedAt === false ? 'missing' : $modifiedAt);
+    }
+
+    private static function readJson(): array
+    {
+        $path = storage_path('app/clinic.json');
+        $contents = is_readable($path) ? @file_get_contents($path) : false;
+        $data = is_string($contents) ? json_decode($contents, true) : null;
+
+        return is_array($data) ? $data : [];
+    }
+
+    private static function databaseSettings(): array
+    {
+        if (! Schema::hasTable('clinic_settings')) {
+            return [];
+        }
+
+        return ClinicSetting::query()
+            ->get()
+            ->mapWithKeys(fn (ClinicSetting $setting): array => [$setting->key => $setting->value])
+            ->all();
+    }
+
     private static function validString(mixed $value, string $fallback): string
     {
         return is_string($value) && trim($value) !== '' ? trim($value) : $fallback;
@@ -109,22 +168,6 @@ class ClinicData
         }
 
         return max($min, min($max, (int) $value));
-    }
-
-    private static function validHours(mixed $hours): array
-    {
-        if (! is_array($hours)) {
-            return self::DEFAULT_CLINIC['hours'];
-        }
-
-        $validHours = array_values(array_filter(
-            $hours,
-            fn (mixed $day): bool => is_array($day)
-                && is_string($day['day'] ?? null)
-                && is_string($day['hours'] ?? null),
-        ));
-
-        return $validHours !== [] ? $validHours : self::DEFAULT_CLINIC['hours'];
     }
 
     private static function validColor(mixed $color, string $fallback): string

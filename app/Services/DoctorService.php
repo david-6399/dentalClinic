@@ -112,8 +112,8 @@ class DoctorService
             return false;
         }
 
-        $startInAlgiers = $start->copy()->utc()->setTimezone('Africa/Algiers');
-        $endInAlgiers = $end->copy()->utc()->setTimezone('Africa/Algiers');
+        $startInAlgiers = $start->copy();
+        $endInAlgiers = $end->copy();
 
         if (! $startInAlgiers->isSameDay($endInAlgiers)) {
             return false;

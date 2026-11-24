@@ -4,6 +4,6 @@
 <p><strong>{{ __('Service') }}:</strong> {{ $appointment->service->name }}</p>
 <p><strong>{{ __('Doctor') }}:</strong> {{ $appointment->doctor->name }}</p>
 <p><strong>{{ __('Date and time') }}:</strong>
-    {{ $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->format('l, d F Y H:i') }}
+    {{ $appointment->starts_at->format('l, d F Y H:i') }}
 </p>
 <p><a href="{{ route('dashboard.appointments') }}">{{ __('Open appointments dashboard') }}</a></p>

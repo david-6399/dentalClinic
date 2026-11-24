@@ -188,23 +188,23 @@ it('checks schedule intervals in Africa Algiers time and requires one uninterrup
 
     expect($doctorService->isWithinSchedule(
         $doctor,
-        Carbon::parse('2026-11-22 08:30:00', 'UTC'),
-        Carbon::parse('2026-11-22 09:30:00', 'UTC'),
+        Carbon::parse('2026-11-22 09:30:00', 'Africa/Algiers'),
+        Carbon::parse('2026-11-22 10:30:00', 'Africa/Algiers'),
     ))->toBeTrue()
         ->and($doctorService->isWithinSchedule(
             $doctor,
-            Carbon::parse('2026-11-22 11:30:00', 'UTC'),
-            Carbon::parse('2026-11-22 12:30:00', 'UTC'),
+            Carbon::parse('2026-11-22 12:30:00', 'Africa/Algiers'),
+            Carbon::parse('2026-11-22 13:30:00', 'Africa/Algiers'),
         ))->toBeFalse()
         ->and($doctorService->isWithinSchedule(
             $doctor,
-            Carbon::parse('2026-11-22 10:30:00', 'UTC'),
-            Carbon::parse('2026-11-22 11:30:00', 'UTC'),
+            Carbon::parse('2026-11-22 11:30:00', 'Africa/Algiers'),
+            Carbon::parse('2026-11-22 12:30:00', 'Africa/Algiers'),
         ))->toBeFalse()
         ->and($doctorService->isWithinSchedule(
             $doctor,
-            Carbon::parse('2026-11-27 08:30:00', 'UTC'),
-            Carbon::parse('2026-11-27 09:30:00', 'UTC'),
+            Carbon::parse('2026-11-27 09:30:00', 'Africa/Algiers'),
+            Carbon::parse('2026-11-27 10:30:00', 'Africa/Algiers'),
         ))->toBeFalse();
 });
 

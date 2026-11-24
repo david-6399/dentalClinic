@@ -80,14 +80,14 @@ class Appointment extends Model
 
         return $query
             ->whereNotIn('appointments.status', ['cancelled', 'no_show'])
-            ->where('appointments.starts_at', '<', $endsAt->copy()->utc()->format('Y-m-d H:i:s'))
+            ->where('appointments.starts_at', '<', $endsAt->format('Y-m-d H:i:s'))
             ->whereExists(fn ($services) => $services
                 ->selectRaw('1')
                 ->from('services')
                 ->whereColumn('services.id', 'appointments.service_id')
                 ->whereRaw(
                     "{$appointmentEnd} > ?",
-                    [$startsAt->copy()->utc()->format('Y-m-d H:i:s')],
+                    [$startsAt->format('Y-m-d H:i:s')],
                 ));
     }
 }

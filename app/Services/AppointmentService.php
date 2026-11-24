@@ -23,6 +23,14 @@ class AppointmentService
     {
         $search = trim((string) ($filters['search'] ?? ''));
         $status = $filters['status'] ?? null;
+        $weekStart = null;
+        $weekEnd = null;
+
+        if ($filters['this_week'] ?? false) {
+            $weekStartsOn = app(ClinicHours::class)->weekStartsOn();
+            $weekStart = Carbon::now('Africa/Algiers')->startOfWeek($weekStartsOn->value);
+            $weekEnd = $weekStart->copy()->addWeek();
+        }
 
         return Appointment::query()
             ->with([
@@ -32,6 +40,9 @@ class AppointmentService
             ])
             ->when($search !== '', fn (Builder $query) => $query->search($search))
             ->when($status !== null && $status !== '', fn (Builder $query) => $query->where('status', $status))
+            ->when($weekStart !== null, fn (Builder $query) => $query
+                ->where('starts_at', '>=', $weekStart)
+                ->where('starts_at', '<', $weekEnd))
             ->orderBy('starts_at')
             ->paginate(max(1, (int) ($filters['per_page'] ?? 10)));
     }
@@ -55,6 +66,7 @@ class AppointmentService
             $service = Service::query()->findOrFail($data['service_id']);
             $endsAt = $startsAt->copy()->addMinutes($service->duration_minutes);
             $this->assertWithinSchedule($doctor, $startsAt, $endsAt);
+            $this->availability->assertWithinClinicHours($startsAt, $endsAt);
             $this->assertDoctorProvidesService((int) $data['doctor_id'], (int) $data['service_id']);
             $this->availability->assertAvailable((int) $data['doctor_id'], (int) $data['service_id'], $startsAt);
 
@@ -83,6 +95,7 @@ class AppointmentService
                 || (int) $appointment->service_id !== (int) $data['service_id'];
             if ($scheduleChanged) {
                 $this->assertWithinSchedule($doctor, $startsAt, $endsAt);
+                $this->availability->assertWithinClinicHours($startsAt, $endsAt);
             }
             $this->assertDoctorProvidesService((int) $data['doctor_id'], (int) $data['service_id']);
             $this->availability->assertAvailable(
@@ -139,7 +152,7 @@ class AppointmentService
             'Y-m-d H:i',
             $data['appointment_date'].' '.$data['appointment_time'],
             'Africa/Algiers',
-        )->utc();
+        );
     }
 
     private function assertWithinSchedule(Doctor $doctor, Carbon $startsAt, Carbon $endsAt): void

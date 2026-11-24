@@ -28,6 +28,8 @@ new class extends Component
 
     public string $statusFilter = '';
 
+    public bool $thisWeek = false;
+
     public ?int $editingId = null;
 
     #[Locked]
@@ -61,8 +63,14 @@ new class extends Component
         return app(AppointmentService::class)->paginate([
             'search' => $this->search,
             'status' => $this->statusFilter,
+            'this_week' => $this->thisWeek,
             'per_page' => 5,
         ]);
+    }
+
+    public function updatedThisWeek(): void
+    {
+        $this->resetPage();
     }
 
     #[Computed]
@@ -192,7 +200,7 @@ new class extends Component
         $this->patientSearch = $appointment->patient->full_name;
         $this->serviceId = (string) $appointment->service_id;
         $this->doctorId = (string) $appointment->doctor_id;
-        $localStart = $appointment->starts_at->copy()->setTimezone('Africa/Algiers');
+        $localStart = $appointment->starts_at->copy();
         $this->appointmentDate = $localStart->toDateString();
         $this->appointmentTime = $localStart->format('H:i');
         $this->editingOutsideSchedule = $appointment->doctor !== null
@@ -416,6 +424,11 @@ new class extends Component
                             {{ $this->paginatedAppointments->total() }} scheduled visits</p>
                     </div>
                     <div class="flex flex-col gap-3 sm:flex-row">
+                        <label class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
+                            <input type="checkbox" wire:model.live="thisWeek"
+                                class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
+                            <span>{{ __('This week') }}</span>
+                        </label>
                         <label class="relative">
                             <span class="sr-only">Search appointments</span>
                             <i data-lucide="search"
@@ -468,8 +481,8 @@ new class extends Component
                                 <div>
                                     <dt class="text-xs text-gray-500 dark:text-gray-400">Date &amp; time</dt>
                                     <dd class="mt-0.5 text-gray-800 dark:text-gray-200">
-                                        {{ $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->format('M j') }} ·
-                                        {{ $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->format('g:i A') }}
+                                        {{ $appointment->starts_at->format('M j') }} ·
+                                        {{ $appointment->starts_at->format('g:i A') }}
                                         @if ($this->appointmentOutsideSchedule($appointment))
                                             <span class="mt-1 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
                                                 {{ __('Outside working hours') }}
@@ -547,9 +560,9 @@ new class extends Component
                                     class="transition hover:bg-gray-50 dark:hover:bg-gray-700/40">
                                     <td class="whitespace-nowrap px-6 py-4">
                                         <p class="text-sm font-medium text-gray-900 dark:text-white">
-                                            {{ $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->format('M j, Y') }}</p>
+                                            {{ $appointment->starts_at->format('M j, Y') }}</p>
                                         <p class="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
-                                            {{ $appointment->starts_at->copy()->setTimezone('Africa/Algiers')->format('g:i A') }}
+                                            {{ $appointment->starts_at->format('g:i A') }}
                                         </p>
                                         @if ($this->appointmentOutsideSchedule($appointment))
                                             <span class="mt-1 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">

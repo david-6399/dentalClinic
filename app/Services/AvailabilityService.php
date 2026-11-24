@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\Weekday;
 use App\Exceptions\SlotUnavailableException;
 use App\Models\Appointment;
 use App\Models\Doctor;
@@ -12,6 +13,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 class AvailabilityService
 {
+    public function __construct(private readonly ClinicHours $clinicHours) {}
+
     /**
      * @return array<int, string>
      */
@@ -21,9 +24,15 @@ class AvailabilityService
         Carbon $date,
         ?int $exceptAppointmentId = null,
     ): array {
-        $localDate = $date->copy()->setTimezone('Africa/Algiers')->startOfDay();
+        $localDate = $date->copy()->startOfDay();
+        $weekday = Weekday::from($localDate->dayOfWeek);
+        $clinicBlocks = $this->clinicHours->blocksFor($weekday);
+        if ($clinicBlocks === []) {
+            return [];
+        }
+
         $blocks = $doctor->schedules()
-            ->where('weekday', $localDate->dayOfWeek)
+            ->where('weekday', $weekday->value)
             ->orderBy('start_time')
             ->get();
         $now = Carbon::now('Africa/Algiers');
@@ -33,16 +42,23 @@ class AvailabilityService
             $blockStart = Carbon::parse($localDate->format('Y-m-d').' '.$block->start_time, 'Africa/Algiers');
             $blockEnd = Carbon::parse($localDate->format('Y-m-d').' '.$block->end_time, 'Africa/Algiers');
 
-            for ($slotStart = $blockStart->copy(); $slotStart->copy()->addMinutes($service->duration_minutes)->lessThanOrEqualTo($blockEnd); $slotStart->addMinutes(15)) {
-                if ($slotStart->lessThan($now)) {
-                    continue;
-                }
+            foreach ($clinicBlocks as $clinicBlock) {
+                $clinicStart = Carbon::parse($localDate->format('Y-m-d').' '.$clinicBlock['opens_at'], 'Africa/Algiers');
+                $clinicEnd = Carbon::parse($localDate->format('Y-m-d').' '.$clinicBlock['closes_at'], 'Africa/Algiers');
+                $slotBlockStart = $blockStart->greaterThan($clinicStart) ? $blockStart : $clinicStart;
+                $slotBlockEnd = $blockEnd->lessThan($clinicEnd) ? $blockEnd : $clinicEnd;
 
-                $candidates[] = [
-                    'local_start' => $slotStart->copy(),
-                    'start' => $slotStart->copy()->utc(),
-                    'end' => $slotStart->copy()->addMinutes($service->duration_minutes)->utc(),
-                ];
+                for ($slotStart = $slotBlockStart->copy(); $slotStart->copy()->addMinutes($service->duration_minutes)->lessThanOrEqualTo($slotBlockEnd); $slotStart->addMinutes(15)) {
+                    if ($slotStart->lessThan($now)) {
+                        continue;
+                    }
+
+                    $candidates[] = [
+                        'local_start' => $slotStart->copy(),
+                        'start' => $slotStart->copy(),
+                        'end' => $slotStart->copy()->addMinutes($service->duration_minutes),
+                    ];
+                }
             }
         }
 
@@ -103,6 +119,26 @@ class AvailabilityService
     ): void {
         if (! $this->isAvailable($doctorId, $serviceId, $startsAt, $exceptAppointmentId)) {
             throw SlotUnavailableException::forDoctor();
+        }
+    }
+
+    public function isWithinClinicHours(CarbonInterface $startsAt, CarbonInterface $endsAt): bool
+    {
+        if (! $startsAt->isSameDay($endsAt) || $endsAt->lessThanOrEqualTo($startsAt)) {
+            return false;
+        }
+
+        return $this->clinicHours->coversBlock(
+            Weekday::from($startsAt->dayOfWeek),
+            $startsAt->format('H:i'),
+            $endsAt->format('H:i'),
+        );
+    }
+
+    public function assertWithinClinicHours(CarbonInterface $startsAt, CarbonInterface $endsAt): void
+    {
+        if (! $this->isWithinClinicHours($startsAt, $endsAt)) {
+            throw SlotUnavailableException::outsideClinicHours();
         }
     }
 }

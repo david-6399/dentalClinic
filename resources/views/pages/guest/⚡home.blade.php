@@ -41,6 +41,7 @@ new class extends Component {
 @php
     $pageContent = PageContent::forPage('home');
     $heroTitleLines = preg_split('/\R/u', $pageContent['hero']['title'], 2);
+    $clinic = $c['clinic'];
 @endphp
 
 <div>
@@ -392,7 +393,13 @@ new class extends Component {
     @endif
     <div class="cta-buttons">
       <a href="{{ route('contact', ['tab' => 'booking']) }}" class="btn-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> {{ __('Book an appointment') }}</a>
-      <a href="tel:{{ \App\Services\ClinicData::all()['clinic']['phone'] }}" class="btn-outline-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.61 3.4 2 2 0 0 1 3.6 1.21h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L7.91 9a16 16 0 0 0 6.08 6.08l.91-.91a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg> {{ __('Call Us Now') }}</a>
+      <a href="tel:{{ $clinic['phone'] }}" class="btn-outline-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.61 3.4 2 2 0 0 1 3.6 1.21h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L7.91 9a16 16 0 0 0 6.08 6.08l.91-.91a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg> {{ __('Call Us Now') }}</a>
+    </div>
+    <div class="mx-auto mt-6 flex max-w-4xl flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-white/90">
+      <span>{{ $clinic['address'] }}</span>
+      <a href="tel:{{ $clinic['phone'] }}" class="underline">{{ $clinic['phone'] }}</a>
+      <a href="mailto:{{ $clinic['email'] }}" class="underline">{{ $clinic['email'] }}</a>
+      <p class="w-full text-center">{{ $clinic['hours_summary'] }}</p>
     </div>
   </div>
 </section>

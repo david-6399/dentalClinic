@@ -25,15 +25,36 @@ function appointmentTestData(Patient $patient, Doctor $doctor, Service $service,
     ];
 }
 
-function appointmentTestSetup(): array
+function appointmentTestDoctor(): Doctor
 {
-    $doctor = Doctor::factory()->withSchedules()->create();
+    $doctor = Doctor::factory()->create();
+    $schedules = [];
+    foreach (range(0, 4) as $weekday) {
+        $schedules[] = ['weekday' => $weekday, 'start_time' => '09:00', 'end_time' => '12:00'];
+        $schedules[] = ['weekday' => $weekday, 'start_time' => '13:00', 'end_time' => '17:00'];
+    }
+    $doctor->schedules()->createMany($schedules);
+
+    return $doctor;
+}
+
+function appointmentTestSetup(int $duration = 45): array
+{
+    $doctor = appointmentTestDoctor();
     $patient = Patient::factory()->create();
-    $service = Service::factory()->create(['duration_minutes' => 45]);
+    $service = Service::factory()->create(['duration_minutes' => $duration]);
     $service->doctors()->attach($doctor);
 
     return [$patient, $doctor, $service];
 }
+
+beforeEach(function () {
+    Carbon::setTestNow(Carbon::parse('2026-11-23 08:00:00', 'Africa/Algiers'));
+});
+
+afterEach(function () {
+    Carbon::setTestNow();
+});
 
 it('creates appointments and lists them with related data and search filters', function () {
     [$patient, $doctor, $service] = appointmentTestSetup();
@@ -62,6 +83,28 @@ it('rejects overlapping appointments for the same doctor', function () {
         $service,
         ['appointment_time' => '09:30'],
     )))->toThrow(SlotUnavailableException::class);
+});
+
+it('blocks identical and overlapping local-time appointments', function () {
+    [$patient, $doctor, $service] = appointmentTestSetup(30);
+    $appointments = app(AppointmentService::class);
+    $data = appointmentTestData($patient, $doctor, $service);
+
+    $appointments->create($data);
+
+    expect(app(AvailabilityService::class)->getAvailableSlots(
+        $doctor,
+        $service,
+        Carbon::parse('2026-12-01', 'Africa/Algiers'),
+    ))->not->toContain('09:00')
+        ->and(fn () => $appointments->create($data))
+        ->toThrow(SlotUnavailableException::class)
+        ->and(fn () => $appointments->create(appointmentTestData(
+            Patient::factory()->create(),
+            $doctor,
+            $service,
+            ['appointment_time' => '09:15'],
+        )))->toThrow(SlotUnavailableException::class);
 });
 
 it('supports confirmed, completed, cancelled and no-show status changes', function () {
@@ -112,7 +155,7 @@ it('renders persistent appointments and creates them from the existing page', fu
 
 it('edits an appointment from the same page and resets doctor selection when service changes', function () {
     [$patient, $doctor, $service] = appointmentTestSetup();
-    $otherDoctor = Doctor::factory()->withSchedules()->create();
+    $otherDoctor = appointmentTestDoctor();
     $otherService = Service::factory()->create(['duration_minutes' => 30]);
     $otherService->doctors()->attach($otherDoctor);
     $appointment = app(AppointmentService::class)->create(appointmentTestData($patient, $doctor, $service));
@@ -132,16 +175,18 @@ it('edits an appointment from the same page and resets doctor selection when ser
         ->set('notes', 'Updated note')
         ->call('saveAppointment')
         ->assertHasNoErrors()
-        ->assertDispatched('close-modal', name: 'appointment-form');
+        ->assertDispatched('close-modal', name: 'appointment-form')
+        ->call('editAppointment', $appointment->id)
+        ->assertSet('appointmentTime', '11:00');
 
-    expect($appointment->fresh()->starts_at->copy()->setTimezone('Africa/Algiers')->format('H:i'))->toBe('11:00')
+    expect($appointment->fresh()->starts_at->format('H:i'))->toBe('11:00')
         ->and($appointment->fresh()->doctor_id)->toBe($otherDoctor->id)
         ->and($appointment->fresh()->notes)->toBe('Updated note');
 });
 
 it('resets the selected slot when the service, doctor or date changes', function () {
     [, $doctor, $service] = appointmentTestSetup();
-    $otherDoctor = Doctor::factory()->withSchedules()->create();
+    $otherDoctor = appointmentTestDoctor();
     $service->doctors()->attach($otherDoctor);
     $otherService = Service::factory()->create();
     $otherService->doctors()->attach($otherDoctor);
@@ -188,6 +233,16 @@ it('does not offer a service that cannot fit in the remaining schedule block', f
         $doctor,
         $service,
         Carbon::parse('2026-12-01', 'Africa/Algiers'),
+    ))->toBe([]);
+});
+
+it('does not offer slots on a day without a schedule', function () {
+    [, $doctor, $service] = appointmentTestSetup();
+
+    expect(app(AvailabilityService::class)->getAvailableSlots(
+        $doctor,
+        $service,
+        Carbon::parse('2026-11-28', 'Africa/Algiers'),
     ))->toBe([]);
 });
 

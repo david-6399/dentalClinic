@@ -10,4 +10,9 @@ class SlotUnavailableException extends RuntimeException
     {
         return new self(__('Ce praticien est déjà réservé sur ce créneau.'));
     }
+
+    public static function outsideClinicHours(): self
+    {
+        return new self(__('This time is outside the clinic opening hours.'));
+    }
 }

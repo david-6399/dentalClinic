@@ -71,11 +71,18 @@
 
         // Initialize Charts
         function initCharts() {
+            const revenueCanvas = document.getElementById('revenueChart');
+            const appointmentsCanvas = document.getElementById('appointmentChart');
+            if (!revenueCanvas || !appointmentsCanvas) return;
+
+            Chart.getChart(revenueCanvas)?.destroy();
+            Chart.getChart(appointmentsCanvas)?.destroy();
+
             const brandPrimary = getComputedStyle(document.documentElement)
                 .getPropertyValue('--brand-primary').trim();
 
             // Revenue Chart
-            const revenueCtx = document.getElementById('revenueChart').getContext('2d');
+            const revenueCtx = revenueCanvas.getContext('2d');
             new Chart(revenueCtx, {
                 type: 'line',
                 data: {
@@ -120,7 +127,7 @@
             });
 
             // Appointments by month
-            const appointmentsCtx = document.getElementById('appointmentChart').getContext('2d');
+            const appointmentsCtx = appointmentsCanvas.getContext('2d');
             new Chart(appointmentsCtx, {
                 type: 'bar',
                 data: {
@@ -166,6 +173,7 @@
 
         // Initialize charts when page loads
         window.addEventListener('load', initCharts);
+        document.addEventListener('livewire:navigated', initCharts);
     </script>
 </body>
 

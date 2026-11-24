@@ -45,7 +45,7 @@ class PublicBookingService
      */
     public function slotsFor(Doctor $doctor, Service $service, Carbon $date): array
     {
-        $date = $date->copy()->setTimezone('Africa/Algiers')->startOfDay();
+        $date = $date->copy()->startOfDay();
         $now = Carbon::now('Africa/Algiers');
         $maxDate = $now->copy()->startOfDay()->addDays($this->settings()['max_days_ahead'])->endOfDay();
 
@@ -101,6 +101,7 @@ class PublicBookingService
                 throw new DomainException(__('This doctor does not work at this time.'));
             }
 
+            $this->availability->assertWithinClinicHours($startsAt, $endsAt);
             $this->availability->assertAvailable($doctor->id, $service->id, $startsAt);
 
             $phone = PhoneNumber::normalize($data['phone']);
@@ -137,8 +138,8 @@ class PublicBookingService
                 'patient_id' => $patient->id,
                 'doctor_id' => $doctor->id,
                 'service_id' => $service->id,
-                'starts_at' => $startsAt->format('Y-m-d H:i:s'),
-                'ends_at' => $endsAt->format('Y-m-d H:i:s'),
+                'starts_at' => $startsAt,
+                'ends_at' => $endsAt,
                 'source' => 'online',
                 'notes' => $data['note'] ?? null,
                 'status' => 'pending',
@@ -147,7 +148,7 @@ class PublicBookingService
         });
 
         try {
-            Mail::to(ClinicData::all()['clinic']['email'])->send(new BookingRequestReceived($appointment));
+            Mail::to(ClinicData::mailRecipient())->send(new BookingRequestReceived($appointment));
         } catch (\Throwable $exception) {
             Log::error('Online booking notification email failed.', [
                 'appointment_id' => $appointment->id,
@@ -160,11 +161,10 @@ class PublicBookingService
 
     public function isWithinBookingWindow(Carbon $startsAt): bool
     {
-        $localStart = $startsAt->copy()->setTimezone('Africa/Algiers');
         $now = Carbon::now('Africa/Algiers');
 
-        return $localStart->greaterThanOrEqualTo($now->copy()->addHours($this->settings()['min_notice_hours']))
-            && $localStart->lessThanOrEqualTo(
+        return $startsAt->greaterThanOrEqualTo($now->copy()->addHours($this->settings()['min_notice_hours']))
+            && $startsAt->lessThanOrEqualTo(
                 $now->copy()->startOfDay()->addDays($this->settings()['max_days_ahead'])->endOfDay(),
             );
     }

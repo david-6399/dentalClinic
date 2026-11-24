@@ -17,7 +17,17 @@ use Livewire\Livewire;
 
 function publicBookingSetup(array $serviceAttributes = []): array
 {
-    $doctor = Doctor::factory()->withSchedules()->create();
+    $doctor = Doctor::factory()->create();
+    $doctor->schedules()->create([
+        'weekday' => 1,
+        'start_time' => '09:00',
+        'end_time' => '12:00',
+    ]);
+    $doctor->schedules()->create([
+        'weekday' => 1,
+        'start_time' => '13:00',
+        'end_time' => '17:00',
+    ]);
     $service = Service::factory()->create([
         'name' => 'Consultation',
         'duration_minutes' => 30,
@@ -54,11 +64,13 @@ afterEach(function () {
 });
 
 it('keeps the home hero and clinic hours backed by clinic settings', function () {
-    expect(ClinicData::all()['hero']['title'])->toBe('Healthy Smiles')
+    $title = ClinicData::all()['hero']['title'];
+
+    expect($title)->not->toBeEmpty()
         ->and(ClinicData::all()['clinic']['hours'])->not->toBeEmpty();
 
     Livewire::test('pages::guest.home')
-        ->assertSee('Healthy Smiles')
+        ->assertSee($title)
         ->assertSee('Book an appointment');
 });
 
@@ -156,7 +168,7 @@ it('applies notice and booking-window limits to schedule-based start slots', fun
 it('removes pending bookings from slots and restores cancelled slots', function () {
     [$doctor, $service] = publicBookingSetup();
     $patient = Patient::factory()->create();
-    $startsAt = Carbon::parse('2026-11-23 09:00', 'Africa/Algiers')->utc();
+    $startsAt = Carbon::parse('2026-11-23 09:00', 'Africa/Algiers');
     $appointment = Appointment::query()->create([
         'patient_id' => $patient->id,
         'doctor_id' => $doctor->id,
@@ -172,6 +184,10 @@ it('removes pending bookings from slots and restores cancelled slots', function 
     expect($availability->getAvailableSlots($doctor, $service, $date))->not->toContain('09:00');
 
     app(AppointmentService::class)->changeStatus($appointment, 'cancelled', 'Patient requested.');
+
+    expect($availability->getAvailableSlots($doctor, $service, $date))->toContain('09:00');
+
+    app(AppointmentService::class)->changeStatus($appointment, 'no_show');
 
     expect($availability->getAvailableSlots($doctor, $service, $date))->toContain('09:00');
 });
@@ -208,6 +224,8 @@ it('rejects unavailable slots and sequential duplicate bookings', function () {
     Mail::fake();
     [$doctor, $service] = publicBookingSetup();
     $bookings = app(PublicBookingService::class);
+    $availability = app(AvailabilityService::class);
+    $date = Carbon::parse('2026-11-23', 'Africa/Algiers');
 
     expect(fn () => $bookings->book(publicBookingData($doctor, $service, [
         'appointment_time' => '12:00',
@@ -215,8 +233,12 @@ it('rejects unavailable slots and sequential duplicate bookings', function () {
 
     $bookings->book(publicBookingData($doctor, $service));
 
-    expect(fn () => $bookings->book(publicBookingData($doctor, $service)))
+    expect($availability->getAvailableSlots($doctor, $service, $date))->not->toContain('09:00')
+        ->and(fn () => $bookings->book(publicBookingData($doctor, $service)))
         ->toThrow(SlotUnavailableException::class)
+        ->and(fn () => $bookings->book(publicBookingData($doctor, $service, [
+            'appointment_time' => '09:15',
+        ])))->toThrow(SlotUnavailableException::class)
         ->and(Appointment::query()->count())->toBe(1);
 });
 
@@ -224,7 +246,7 @@ it('enforces the active appointment limit and survives notification mail failure
     [$doctor, $service] = publicBookingSetup();
     $patient = Patient::factory()->create(['phone' => '0555123456']);
     foreach (['14:00', '15:00'] as $time) {
-        $startsAt = Carbon::parse('2026-11-23 '.$time, 'Africa/Algiers')->utc();
+        $startsAt = Carbon::parse('2026-11-23 '.$time, 'Africa/Algiers');
         Appointment::query()->create([
             'patient_id' => $patient->id,
             'doctor_id' => $doctor->id,
@@ -291,7 +313,7 @@ it('sends validated contact messages and rejects filled booking honeypots', func
 it('shows the online source badge in the existing appointment dashboard', function () {
     [$doctor, $service] = publicBookingSetup();
     $patient = Patient::factory()->create();
-    $startsAt = Carbon::parse('2026-11-23 09:00', 'Africa/Algiers')->utc();
+    $startsAt = Carbon::parse('2026-11-23 09:00', 'Africa/Algiers');
     Appointment::query()->create([
         'patient_id' => $patient->id,
         'doctor_id' => $doctor->id,
