@@ -2,5 +2,29 @@
   "theme": {
     "primary": "#2563eb",
     "accent": "#06b6d4"
+  },
+  "hero": {
+    "title": "Healthy Smiles for Life",
+    "description": "Advanced dental care for adults and children in a comfortable, modern environment. Experience dentistry that puts you first."
+  },
+  "clinic": {
+    "name": "Nova Dental Clinic",
+    "email": "contact@novadental.dz",
+    "phone": "+213 21 00 00 00",
+    "address": "123 Rue Didouche Mourad, Alger Centre, Algeria",
+    "hours": [
+      { "day": "Saturday", "hours": "08:00 – 18:00" },
+      { "day": "Sunday", "hours": "08:00 – 18:00" },
+      { "day": "Monday", "hours": "08:00 – 18:00" },
+      { "day": "Tuesday", "hours": "08:00 – 18:00" },
+      { "day": "Wednesday", "hours": "08:00 – 18:00" },
+      { "day": "Thursday", "hours": "08:00 – 18:00" },
+      { "day": "Friday", "hours": "Closed" }
+    ]
+  },
+  "booking": {
+    "min_notice_hours": 2,
+    "max_days_ahead": 30,
+    "max_active_per_phone": 2
   }
 }

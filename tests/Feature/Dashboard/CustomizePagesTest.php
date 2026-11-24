@@ -2,6 +2,7 @@
 
 use App\Models\PageSection;
 use App\Models\PageSectionItem;
+use App\Models\User;
 use App\Services\PageContent;
 use Database\Seeders\PageContentSeeder;
 use Illuminate\Support\Facades\Storage;
@@ -13,7 +14,8 @@ beforeEach(function () {
 });
 
 it('shows the page customization editor', function () {
-    $this->get('/dashboard/customize-pages')
+    $this->actingAs(User::factory()->create())
+        ->get('/dashboard/customize-pages')
         ->assertOk()
         ->assertSee('Customize pages')
         ->assertSee('Home page')

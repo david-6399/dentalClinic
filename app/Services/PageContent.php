@@ -45,12 +45,14 @@ class PageContent
 
     public static function definitions(): array
     {
+        $clinicHero = ClinicData::all()['hero'];
+
         return [
             'home' => [
                 'label' => 'Home',
                 'route' => 'guest.home',
                 'sections' => [
-                    'hero' => self::section('Hero', "Healthy Smiles\n", 'Advanced dental care for adults and children in a comfortable, modern environment. Experience dentistry that puts you first.'),
+                    'hero' => self::section('Hero', $clinicHero['title'], $clinicHero['description']),
                     'hero_stats' => self::section('Hero statistics', 'Our Results at a Glance', '', [
                         self::stat('Years of Excellence', '15', '+'),
                         self::stat('Happy Patients', '5000', '+'),
@@ -105,7 +107,7 @@ class PageContent
             ],
             'contact' => [
                 'label' => 'Contact us',
-                'route' => 'guest.contact',
+                'route' => 'contact',
                 'sections' => [
                     'hero' => self::section('Hero', 'Get in Touch', "Ready to start your smile journey? Book a consultation or reach out to us — we'd love to hear from you."),
                     'contact' => self::section('Contact information', 'Contact Information', "We're here to help. Reach us by phone, email, or visit us in clinic."),

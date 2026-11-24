@@ -11,13 +11,12 @@ new class extends Component {
 };
 ?>
 
-<div class="flex flex-col min-h-screen bg-gray-100 dark:bg-gray-900">
-    
+<div class="flex flex-col h-full min-h-0 min-w-0 bg-gray-100 dark:bg-gray-900">
     <!-- Header -->
     
 
     <!-- Main Content Area -->
-    <main class="flex-1 p-6 overflow-y-auto">
+    <main class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div id="overview" class="space-y-6">
             <div>
                 <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Clinic overview</h1>
@@ -27,8 +26,7 @@ new class extends Component {
 
             <!-- Stats Grid -->
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <div
-                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-md transition-shadow">
+                <div class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow">
                     <div class="flex items-center justify-between">
                         <div>
                             <p class="text-sm text-gray-600 dark:text-gray-400">Appointments today</p>
@@ -47,7 +45,7 @@ new class extends Component {
                 </div>
 
                 <div
-                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-md transition-shadow">
+                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow">
                     <div class="flex items-center justify-between">
                         <div>
                             <p class="text-sm text-gray-600 dark:text-gray-400">Active patients</p>
@@ -65,7 +63,7 @@ new class extends Component {
                 </div>
 
                 <div
-                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-md transition-shadow">
+                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow">
                     <div class="flex items-center justify-between">
                         <div>
                             <p class="text-sm text-gray-600 dark:text-gray-400">Chair utilization</p>
@@ -84,7 +82,7 @@ new class extends Component {
                 </div>
 
                 <div
-                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-md transition-shadow">
+                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow">
                     <div class="flex items-center justify-between">
                         <div>
                             <p id="billing" class="text-sm text-gray-600 dark:text-gray-400">Outstanding
@@ -108,7 +106,7 @@ new class extends Component {
             <div id="reports" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <!-- Treatment revenue chart -->
                 <div
-                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
+                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow ">
                     <div class="flex items-center justify-between mb-6">
                         <div>
                             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Treatment revenue
@@ -130,7 +128,7 @@ new class extends Component {
 
                 <!-- Appointment activity chart -->
                 <div
-                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
+                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow ">
                     <div class="flex items-center justify-between mb-6">
                         <div>
                             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Appointment
@@ -151,7 +149,7 @@ new class extends Component {
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <!-- Treatment mix -->
                 <div id="treatment-mix"
-                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
+                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow ">
                     <div class="flex items-center justify-between mb-6">
                         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Treatment mix</h2>
                         <button class="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">
@@ -205,7 +203,7 @@ new class extends Component {
 
                 <!-- Patient care activity -->
                 <div id="patients"
-                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
+                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow ">
                     <div class="flex items-center justify-between mb-6">
                         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Patient care activity
                         </h2>
@@ -275,7 +273,7 @@ new class extends Component {
 
                 <!-- Chair availability -->
                 <div
-                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700">
+                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow ">
                     <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-6">Chair availability
                     </h2>
                     <div class="space-y-6">
@@ -336,10 +334,10 @@ new class extends Component {
                         </h2>
                         <p class="text-sm text-gray-600 dark:text-gray-400">Next scheduled visits for today</p>
                     </div>
-                    <button
+                    <a href="{{ route('dashboard.appointments') }}"
                         class="px-4 py-2 text-sm font-medium text-primary-600 dark:text-primary-400 hover:text-primary-500 border border-primary-200 dark:border-primary-700 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-colors">
                         View schedule
-                    </button>
+                    </a>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full">

@@ -1,24 +1,42 @@
 <?php
 
 use App\Services\PageContent;
+use App\Models\Service;
+use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\Computed;
 use Livewire\Component;
 
-new class extends Component
-{
-    //
+new class extends Component {
+    #[Computed]
+    public function publicServices()
+    {
+        return Service::query()
+            ->active()
+            ->whereHas('doctors', fn (Builder $doctors) => $doctors->active())
+            ->with(['doctors' => fn ($doctors) => $doctors->active()->select('doctors.id', 'doctors.name')])
+            ->orderBy('sort_order')
+            ->get();
+    }
+
+    public function render()
+    {
+        return $this->view()->layout('layouts::app');
+    }
 };
 ?>
 
-@php($pageContent = PageContent::forPage('services'))
+@php
+    $pageContent = PageContent::forPage('services');
+@endphp
 
 <div>
-    
+
 <!-- PAGE HERO -->
 @if ($pageContent['hero']['enabled'])
 <section class="page-hero" aria-labelledby="page-heading">
   <div class="page-hero-content">
     <nav class="breadcrumb" aria-label="Breadcrumb">
-      <a href="index.html">Home</a>
+      <a href="{{ route('guest.home') }}">{{ __('Home') }}</a>
       <span class="breadcrumb-sep" aria-hidden="true">/</span>
       <span>Services</span>
     </nav>
@@ -38,108 +56,33 @@ new class extends Component
       <p class="section-subtitle reveal">{{ $pageContent['offers']['description'] }}</p>
     </div>
     <div class="services-detail-grid">
+      @forelse ($this->publicServices as $index => $service)
+        @php
+            $hours = intdiv($service->duration_minutes, 60);
+            $minutes = $service->duration_minutes % 60;
+            $duration = $hours > 0
+                ? $hours.' h'.($minutes > 0 ? ' '.$minutes.' min' : '')
+                : $minutes.' min';
+        @endphp
+        <article class="service-detail-card reveal {{ $index % 2 ? 'reveal-delay-1' : '' }}">
+          <div class="service-icon" aria-hidden="true" style="background:var(--soft-primary);">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><path d="M12 2C8 2 5 5 5 8c0 4 3 6 3 10a2 2 0 0 0 4 0c0-1-.5-2-.5-4s.5-2 .5-4 .5 2 .5 4-.5 3-.5 4a2 2 0 0 0 4 0c0-4 3-6 3-10 0-3-3-6-7-6z"/></svg>
+          </div>
+          <h3>{{ $service->name }}</h3>
+          <p>{{ $service->description }}</p>
+          <p class="mt-3 text-sm text-gray-600 dark:text-gray-300">{{ __('Duration') }}: {{ $duration }}</p>
+          <div class="service-detail-price">
+            {{ $service->price === null ? __('Sur devis') : number_format($service->price, 0, ',', ' ').' DA' }}
+          </div>
+          <a href="{{ route('contact', ['tab' => 'booking', 'service' => $service->slug]) }}" class="btn-book">
+            {{ __('Book') }}
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7-7"/></svg>
+          </a>
+        </article>
+      @empty
+        <p class="col-span-full text-center text-gray-500">{{ __('No services are currently available.') }}</p>
+      @endforelse
 
-      <div class="service-detail-card reveal">
-        <div class="service-icon" aria-hidden="true" style="background:var(--soft-primary);">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><path d="M12 2C8 2 5 5 5 8c0 4 3 6 3 10a2 2 0 0 0 4 0c0-1-.5-2-.5-4s.5-2 .5-2 .5 1 .5 2-.5 3-.5 4a2 2 0 0 0 4 0c0-4 3-6 3-10 0-3-3-6-7-6z"/></svg>
-        </div>
-        <h3>Dental Checkup</h3>
-        <p>A thorough oral health evaluation covering teeth, gums, bite, and oral tissues. Includes digital X-rays for precise assessment and early detection of cavities, gum disease, or other conditions.</p>
-        <div class="service-detail-price">2,000 DZD <small>per visit</small></div>
-        <ul class="service-features">
-          <li>Full oral examination</li>
-          <li>Digital X-rays included</li>
-          <li>Gum health assessment</li>
-          <li>Oral cancer screening</li>
-          <li>Personalized care recommendations</li>
-        </ul>
-        <a href="/contact" class="btn-book">Book Now <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-      </div>
-
-      <div class="service-detail-card reveal reveal-delay-1">
-        <div class="service-icon" aria-hidden="true" style="background:var(--soft-accent);">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8M8 17h5"/></svg>
-        </div>
-        <h3>Teeth Cleaning</h3>
-        <p>Professional scaling and polishing that removes hardened tartar, plaque buildup, and surface stains that regular brushing cannot eliminate. Leaves teeth feeling fresh and looking brighter.</p>
-        <div class="service-detail-price">3,500 DZD <small>per session</small></div>
-        <ul class="service-features">
-          <li>Ultrasonic scaling</li>
-          <li>Manual debridement</li>
-          <li>Polishing &amp; flossing</li>
-          <li>Fluoride treatment</li>
-          <li>Oral hygiene guidance</li>
-        </ul>
-        <a href="/contact" class="btn-book">Book Now <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-      </div>
-
-      <div class="service-detail-card reveal">
-        <div class="service-icon" aria-hidden="true" style="background:var(--soft-orange);">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--orange)" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
-        </div>
-        <h3>Teeth Whitening</h3>
-        <p>In-office professional whitening using pharmaceutical-grade bleaching agents for dramatically whiter teeth — up to 8 shades in a single visit. Safe, fast, and long-lasting results.</p>
-        <div class="service-detail-price">12,000 DZD <small>per session</small></div>
-        <ul class="service-features">
-          <li>Up to 8 shades whiter</li>
-          <li>In-office 60-minute treatment</li>
-          <li>Desensitizing gel included</li>
-          <li>Custom whitening trays provided</li>
-          <li>Results last 12–18 months</li>
-        </ul>
-        <a href="/contact" class="btn-book">Book Now <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-      </div>
-
-      <div class="service-detail-card reveal reveal-delay-1">
-        <div class="service-icon" aria-hidden="true" style="background:var(--success-bg);">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        </div>
-        <h3>Orthodontics Consultation</h3>
-        <p>A comprehensive evaluation of your bite, jaw alignment, and tooth position. Dr. Meziani will recommend the most suitable orthodontic treatment — traditional braces or modern clear aligners.</p>
-        <div class="service-detail-price">5,000 DZD <small>consultation fee</small></div>
-        <ul class="service-features">
-          <li>Digital bite analysis</li>
-          <li>3D treatment planning</li>
-          <li>Braces vs. aligner recommendation</li>
-          <li>Treatment timeline estimate</li>
-          <li>Full cost breakdown provided</li>
-        </ul>
-        <a href="/contact" class="btn-book">Book Now <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-      </div>
-
-      <div class="service-detail-card reveal">
-        <div class="service-icon" aria-hidden="true" style="background:var(--soft-primary);">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        </div>
-        <h3>Dental Implants</h3>
-        <p>The gold standard for permanent tooth replacement. Titanium implants fuse with your jawbone to provide a stable foundation for a natural-looking crown that functions and feels like a real tooth.</p>
-        <div class="service-detail-price">From 50,000 DZD <small>per implant</small></div>
-        <ul class="service-features">
-          <li>Titanium implant placement</li>
-          <li>Custom porcelain crown</li>
-          <li>3D pre-surgical planning</li>
-          <li>Local anesthesia included</li>
-          <li>Lifetime structural warranty</li>
-        </ul>
-        <a href="/contact" class="btn-book">Book Consultation <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-      </div>
-
-      <div class="service-detail-card reveal reveal-delay-1">
-        <div class="service-icon" aria-hidden="true" style="background:var(--soft-rose);">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--rose)" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        </div>
-        <h3>Pediatric Dentistry</h3>
-        <p>Child-specialized dental care in a warm, friendly environment designed to eliminate fear. Dr. Hadj uses gentle techniques and child-appropriate communication to make every visit a positive experience.</p>
-        <div class="service-detail-price">3,000 DZD <small>per visit</small></div>
-        <ul class="service-features">
-          <li>Gentle child-friendly examination</li>
-          <li>Preventive fluoride treatments</li>
-          <li>Sealants for cavity prevention</li>
-          <li>Parent oral hygiene guidance</li>
-          <li>Ages 1 and up welcome</li>
-        </ul>
-        <a href="/contact" class="btn-book">Book Now <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
-      </div>
 
     </div>
   </div>
@@ -175,8 +118,8 @@ new class extends Component
     <h2 id="cta-heading">{{ $pageContent['cta']['title'] }}</h2>
     <p>{{ $pageContent['cta']['description'] }}</p>
     <div class="cta-buttons">
-      <a href="contact.html" class="btn-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> Book a Consultation</a>
-      <a href="doctors.html" class="btn-outline-white">Meet Our Doctors</a>
+      <a href="{{ route('contact', ['tab' => 'booking']) }}" class="btn-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> {{ __('Book a Consultation') }}</a>
+      <a href="{{ route('guest.doctor') }}" class="btn-outline-white">{{ __('Meet Our Doctors') }}</a>
     </div>
   </div>
 </section>

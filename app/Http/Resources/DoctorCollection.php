@@ -1,0 +1,10 @@
+<?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Resources\Json\ResourceCollection;
+
+class DoctorCollection extends ResourceCollection
+{
+    public $collects = DoctorResource::class;
+}

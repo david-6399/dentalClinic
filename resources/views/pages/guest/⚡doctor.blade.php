@@ -1,24 +1,45 @@
 <?php
 
+use App\Models\Doctor;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use App\Services\PageContent;
+use Livewire\Attributes\Computed;
 use Livewire\Component;
 
-new class extends Component
-{
-    //
+new class extends Component {
+    #[Computed]
+    public function publicDoctors()
+    {
+        return Doctor::query()
+            ->active()
+            ->with([
+                'media',
+                'schedules',
+                'services' => fn (BelongsToMany $services) => $services->active(),
+            ])
+            ->orderBy('sort_order')
+            ->get();
+    }
+
+    public function render()
+    {
+        return $this->view()->layout('layouts::app');
+    }
 };
 ?>
 
-@php($pageContent = PageContent::forPage('doctors'))
+@php
+    $pageContent = PageContent::forPage('doctors');
+@endphp
 
 <div>
-    
+
 <!-- PAGE HERO -->
 @if ($pageContent['hero']['enabled'])
 <section class="page-hero" aria-labelledby="page-heading">
   <div class="page-hero-content">
     <nav class="breadcrumb" aria-label="Breadcrumb">
-      <a href="index.html">Home</a>
+      <a href="{{ route('guest.home') }}">{{ __('Home') }}</a>
       <span class="breadcrumb-sep" aria-hidden="true">/</span>
       <span>Doctors</span>
     </nav>
@@ -38,90 +59,51 @@ new class extends Component
       <p class="section-subtitle reveal">{{ $pageContent['team']['description'] }}</p>
     </div>
     <div class="doctors-full-grid">
+      @forelse ($this->publicDoctors as $index => $doctor)
+        @php
+            $initials = collect(explode(' ', preg_replace('/^Dr\.?\s*/i', '', $doctor->name)))
+                ->filter()
+                ->take(2)
+                ->map(fn ($part) => mb_substr($part, 0, 1))
+                ->join('');
+            $languageLabels = ['fr' => __('French'), 'ar' => __('Arabic'), 'en' => __('English')];
+        @endphp
+        <article class="doctor-full-card reveal {{ $index % 2 ? 'reveal-delay-1' : '' }}">
+          <div class="doctor-full-img">
+            @if ($doctor->getFirstMedia('photo'))
+              <img src="{{ $doctor->photo_url }}" alt="{{ $doctor->name }}" loading="lazy" />
+            @else
+              <div class="flex h-full min-h-56 items-center justify-center bg-primary-50 text-4xl font-semibold text-primary-700 dark:bg-primary-950/30 dark:text-primary-200" aria-label="{{ $doctor->name }}">
+                {{ $initials }}
+              </div>
+            @endif
+          </div>
+          <div class="doctor-full-info">
+            <span class="specialty-badge">{{ $doctor->specialty }}</span>
+            <h3>{{ $doctor->name }}</h3>
+            <p>{{ $doctor->bio }}</p>
+            <div class="doctor-skills">
+              @forelse ($doctor->services as $service)
+                <span class="skill-tag">{{ $service->name }}</span>
+              @empty
+                <span class="text-sm text-gray-500">{{ __('No services listed.') }}</span>
+              @endforelse
+            </div>
+            <p class="mt-3 text-sm text-gray-600 dark:text-gray-300">
+              {{ __('Languages') }}: {{ collect($doctor->languages ?? [])->map(fn ($language) => $languageLabels[$language] ?? $language)->join(', ') }}
+            </p>
+            <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+              {{ __('Schedule') }}: {{ $doctor->scheduleSummary() }}
+            </p>
+            <a href="{{ route('contact', ['tab' => 'booking', 'doctor' => $doctor->id]) }}" class="btn-book mt-4">
+              {{ __('Book with this doctor') }}
+            </a>
+          </div>
+        </article>
+      @empty
+        <p class="col-span-full text-center text-gray-500">{{ __('No practitioners are currently available.') }}</p>
+      @endforelse
 
-      <div class="doctor-full-card reveal">
-        <div class="doctor-full-img">
-          <img src="https://images.pexels.com/photos/5215024/pexels-photo-5215024.jpeg?auto=compress&cs=tinysrgb&w=500" alt="Dr. Ahmed Benali" loading="lazy" />
-        </div>
-        <div class="doctor-full-info">
-          <span class="specialty-badge">Implant Specialist</span>
-          <h3>Dr. Ahmed Benali</h3>
-          <div class="exp">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
-            15+ Years Experience &nbsp;·&nbsp; Lead Dentist &amp; Director
-          </div>
-          <p>Dr. Benali is the founder and lead dentist at Nova Dental Clinic. A graduate of the University of Algiers Faculty of Dentistry with a specialization in implantology from Paris Descartes University, he has performed over 2,000 successful implant procedures.</p>
-          <div class="doctor-skills">
-            <span class="skill-tag">Dental Implants</span>
-            <span class="skill-tag">Oral Surgery</span>
-            <span class="skill-tag">Bone Grafting</span>
-            <span class="skill-tag">Full-Mouth Rehab</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="doctor-full-card reveal reveal-delay-1">
-        <div class="doctor-full-img">
-          <img src="https://images.pexels.com/photos/5215002/pexels-photo-5215002.jpeg?auto=compress&cs=tinysrgb&w=500" alt="Dr. Sarah Meziani" loading="lazy" />
-        </div>
-        <div class="doctor-full-info">
-          <span class="specialty-badge">Orthodontics</span>
-          <h3>Dr. Sarah Meziani</h3>
-          <div class="exp">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
-            10 Years Experience &nbsp;·&nbsp; Orthodontics Specialist
-          </div>
-          <p>Dr. Meziani completed her orthodontic specialty training in Lyon, France and returned to Algeria to bring cutting-edge aligner technology to local patients. She is certified in both traditional braces and clear aligner systems, and is known for her meticulous attention to detail.</p>
-          <div class="doctor-skills">
-            <span class="skill-tag">Braces</span>
-            <span class="skill-tag">Clear Aligners</span>
-            <span class="skill-tag">Bite Correction</span>
-            <span class="skill-tag">Jaw Alignment</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="doctor-full-card reveal">
-        <div class="doctor-full-img">
-          <img src="https://images.pexels.com/photos/6749773/pexels-photo-6749773.jpeg?auto=compress&cs=tinysrgb&w=500" alt="Dr. Karim Hadj" loading="lazy" />
-        </div>
-        <div class="doctor-full-info">
-          <span class="specialty-badge">Pediatric Dentistry</span>
-          <h3>Dr. Karim Hadj</h3>
-          <div class="exp">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
-            8 Years Experience &nbsp;·&nbsp; Pediatric Dentist
-          </div>
-          <p>Dr. Hadj specializes in making dentistry a positive experience for children. His gentle approach, child-friendly communication style, and comprehensive preventive care programs help establish lifelong oral health habits from an early age.</p>
-          <div class="doctor-skills">
-            <span class="skill-tag">Child Dentistry</span>
-            <span class="skill-tag">Preventive Care</span>
-            <span class="skill-tag">Sealants</span>
-            <span class="skill-tag">Fluoride Therapy</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="doctor-full-card reveal reveal-delay-1">
-        <div class="doctor-full-img">
-          <img src="https://images.pexels.com/photos/5452293/pexels-photo-5452293.jpeg?auto=compress&cs=tinysrgb&w=500" alt="Dr. Lina Cherif" loading="lazy" />
-        </div>
-        <div class="doctor-full-info">
-          <span class="specialty-badge">Cosmetic Dentistry</span>
-          <h3>Dr. Lina Cherif</h3>
-          <div class="exp">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
-            12 Years Experience &nbsp;·&nbsp; Cosmetic Dentist
-          </div>
-          <p>Dr. Cherif is Nova Dental's cosmetic dentistry expert. She combines artistry with precision to create smile transformations through veneers, whitening, bonding, and full cosmetic rehabilitations. Her work has been featured in local health publications.</p>
-          <div class="doctor-skills">
-            <span class="skill-tag">Veneers</span>
-            <span class="skill-tag">Teeth Whitening</span>
-            <span class="skill-tag">Bonding</span>
-            <span class="skill-tag">Smile Design</span>
-          </div>
-        </div>
-      </div>
 
     </div>
   </div>
@@ -139,15 +121,19 @@ new class extends Component
         <p class="section-subtitle reveal">{{ $pageContent['values']['description'] }}</p>
       @endif
     </div>
-    @php($commitmentStyles = [
-      ['background' => 'var(--soft-primary)', 'color' => 'var(--primary)'],
-      ['background' => 'var(--soft-accent)', 'color' => 'var(--accent)'],
-      ['background' => 'var(--success-bg)', 'color' => 'var(--success)'],
-      ['background' => 'var(--soft-rose)', 'color' => 'var(--rose)'],
-    ])
+    @php
+      $commitmentStyles = [
+        ['background' => 'var(--soft-primary)', 'color' => 'var(--primary)'],
+        ['background' => 'var(--soft-accent)', 'color' => 'var(--accent)'],
+        ['background' => 'var(--success-bg)', 'color' => 'var(--success)'],
+        ['background' => 'var(--soft-rose)', 'color' => 'var(--rose)'],
+      ];
+    @endphp
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:24px;" class="reveal">
       @foreach ($pageContent['values']['items'] as $index => $item)
-        @php($cardStyle = $commitmentStyles[$index % count($commitmentStyles)])
+        @php
+          $cardStyle = $commitmentStyles[$index % count($commitmentStyles)];
+        @endphp
         <div style="text-align:center;padding:28px 20px;background:var(--white);border-radius:16px;border:1px solid var(--border);">
           <div  style="width:48px;height:48px;background: color-mix(in srgb, {{ $item['icon_color'] ?? '#3B82F6' }} 10%, transparent);border-radius:12px;display:flex;align-items:center;color:{{ $item['icon_color'] ?? '#' }};justify-content:center;margin:0 auto 14px;" aria-hidden="true">
             <x-heroicon :name="$item['icon'] ?? 'sparkles'" class="h-6 w-6 " />
@@ -168,8 +154,8 @@ new class extends Component
     <h2 id="cta-heading">{{ $pageContent['cta']['title'] }}</h2>
     <p>{{ $pageContent['cta']['description'] }}</p>
     <div class="cta-buttons">
-      <a href="contact.html" class="btn-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> Book Appointment</a>
-      <a href="services.html" class="btn-outline-white">Our Services</a>
+      <a href="{{ route('contact', ['tab' => 'booking']) }}" class="btn-white"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> {{ __('Book Appointment') }}</a>
+      <a href="{{ route('guest.service') }}" class="btn-outline-white">{{ __('Our Services') }}</a>
     </div>
   </div>
 </section>

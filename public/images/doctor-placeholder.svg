@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Doctor placeholder">
+  <rect width="200" height="200" fill="#e5e7eb"/>
+  <circle cx="100" cy="72" r="34" fill="#d1d5db"/>
+  <path d="M52 158c8-28 32-42 48-42s40 14 48 42" fill="#d1d5db"/>
+  <path d="M60 60l40-34 40 34" fill="none" stroke="#9ca3af" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
