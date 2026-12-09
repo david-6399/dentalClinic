@@ -23,16 +23,17 @@ class AppointmentService
     {
         $search = trim((string) ($filters['search'] ?? ''));
         $status = $filters['status'] ?? null;
-        $weekStart = null;
-        $weekEnd = null;
+        $doctorId = $filters['doctor_id'] ?? null;
+        $source = $filters['source'] ?? null;
+        $dateRange = $this->normalizedDateRange(
+            $filters['dateFrom'] ?? null,
+            $filters['dateTo'] ?? null,
+        );
+        $weekStart = ($filters['this_week'] ?? false)
+            ? Carbon::now(config('app.timezone'))->startOfWeek(app(ClinicHours::class)->weekStartsOn()->value)
+            : null;
 
-        if ($filters['this_week'] ?? false) {
-            $weekStartsOn = app(ClinicHours::class)->weekStartsOn();
-            $weekStart = Carbon::now('Africa/Algiers')->startOfWeek($weekStartsOn->value);
-            $weekEnd = $weekStart->copy()->addWeek();
-        }
-
-        return Appointment::query()
+        $query = Appointment::query()
             ->with([
                 'patient',
                 'doctor' => fn ($query) => $query->withTrashed()->with('schedules'),
@@ -40,11 +41,43 @@ class AppointmentService
             ])
             ->when($search !== '', fn (Builder $query) => $query->search($search))
             ->when($status !== null && $status !== '', fn (Builder $query) => $query->where('status', $status))
-            ->when($weekStart !== null, fn (Builder $query) => $query
-                ->where('starts_at', '>=', $weekStart)
-                ->where('starts_at', '<', $weekEnd))
+            ->when($doctorId !== null && $doctorId !== '', fn (Builder $query) => $query->where('doctor_id', $doctorId))
+            ->when($source !== null && $source !== '', fn (Builder $query) => $query->where('source', $source));
+
+        if ($dateRange['from'] !== null && $dateRange['to'] !== null) {
+            $query->whereBetween('starts_at', [$dateRange['from'], $dateRange['to']]);
+        } elseif ($dateRange['from'] !== null) {
+            $query->where('starts_at', '>=', $dateRange['from']);
+        } elseif ($dateRange['to'] !== null) {
+            $query->where('starts_at', '<=', $dateRange['to']);
+        }
+
+        if ($weekStart !== null) {
+            $query->where('starts_at', '>=', $weekStart)
+                ->where('starts_at', '<', $weekStart->copy()->addWeek());
+        }
+
+        return $query
             ->orderBy('starts_at')
             ->paginate(max(1, (int) ($filters['per_page'] ?? 10)));
+    }
+
+    /**
+     * @return array{from: ?Carbon, to: ?Carbon}
+     */
+    public function normalizedDateRange(?string $dateFrom, ?string $dateTo): array
+    {
+        $from = $this->parseFilterDate($dateFrom);
+        $to = $this->parseFilterDate($dateTo);
+
+        if ($from !== null && $to !== null && $from->greaterThan($to)) {
+            [$from, $to] = [$to, $from];
+        }
+
+        return [
+            'from' => $from?->startOfDay(),
+            'to' => $to?->endOfDay(),
+        ];
     }
 
     public function find(int $id): Appointment
@@ -153,6 +186,24 @@ class AppointmentService
             $data['appointment_date'].' '.$data['appointment_time'],
             'Africa/Algiers',
         );
+    }
+
+    private function parseFilterDate(?string $value): ?Carbon
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if (! preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $value)) {
+            throw new InvalidArgumentException('Appointment date filters must use the Y-m-d format.');
+        }
+
+        $date = Carbon::createFromFormat('!Y-m-d', $value, config('app.timezone'));
+        if ($date->format('Y-m-d') !== $value) {
+            throw new InvalidArgumentException('Appointment date filters must be valid calendar dates.');
+        }
+
+        return $date;
     }
 
     private function assertWithinSchedule(Doctor $doctor, Carbon $startsAt, Carbon $endsAt): void

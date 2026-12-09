@@ -452,6 +452,7 @@ new class extends Component
                                     <td class="whitespace-nowrap px-6 py-4">
                                         <div class="flex items-center gap-3">
                                             @if ($doctor->getFirstMedia('photo'))
+                                            
                                                 <img src="{{ $doctor->photo_thumb_url }}" alt="{{ $doctor->name }}"
                                                     class="h-9 w-9 rounded-full object-cover">
                                             @else

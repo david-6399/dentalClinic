@@ -11,7 +11,6 @@
     <style>:root { --brand-primary: {{ $c['theme']['primary'] }}; --brand-accent: {{ $c['theme']['accent'] }}; }</style>
 
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 
     <!-- Scripts -->
@@ -69,111 +68,6 @@
             document.documentElement.classList.add('dark');
         }
 
-        // Initialize Charts
-        function initCharts() {
-            const revenueCanvas = document.getElementById('revenueChart');
-            const appointmentsCanvas = document.getElementById('appointmentChart');
-            if (!revenueCanvas || !appointmentsCanvas) return;
-
-            Chart.getChart(revenueCanvas)?.destroy();
-            Chart.getChart(appointmentsCanvas)?.destroy();
-
-            const brandPrimary = getComputedStyle(document.documentElement)
-                .getPropertyValue('--brand-primary').trim();
-
-            // Revenue Chart
-            const revenueCtx = revenueCanvas.getContext('2d');
-            new Chart(revenueCtx, {
-                type: 'line',
-                data: {
-                    labels: ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'],
-                    datasets: [{
-                        label: 'Collected fees',
-                        data: [21800, 23600, 22400, 25100, 26800, 29400],
-                        borderColor: brandPrimary,
-                        backgroundColor: `${brandPrimary}1f`,
-                        borderWidth: 2,
-                        fill: true,
-                        tension: 0.4
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            display: false
-                        }
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            grid: {
-                                color: 'rgba(156, 163, 175, 0.2)'
-                            },
-                            ticks: {
-                                callback: function(value) {
-                                    return '$' + (value / 1000).toFixed(0) + 'k';
-                                }
-                            }
-                        },
-                        x: {
-                            grid: {
-                                display: false
-                            }
-                        }
-                    }
-                }
-            });
-
-            // Appointments by month
-            const appointmentsCtx = appointmentsCanvas.getContext('2d');
-            new Chart(appointmentsCtx, {
-                type: 'bar',
-                data: {
-                    labels: ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'],
-                    datasets: [{
-                            label: 'Booked',
-                            data: [198, 214, 205, 226, 238, 252],
-                            backgroundColor: brandPrimary,
-                            borderRadius: 4
-                        },
-                        {
-                            label: 'Completed',
-                            data: [184, 201, 192, 211, 224, 237],
-                            backgroundColor: '#f59e0b',
-                            borderRadius: 4
-                        }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            display: true
-                        }
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            grid: {
-                                color: 'rgba(156, 163, 175, 0.2)'
-                            }
-                        },
-                        x: {
-                            grid: {
-                                display: false
-                            }
-                        }
-                    }
-                }
-            });
-        }
-
-        // Initialize charts when page loads
-        window.addEventListener('load', initCharts);
-        document.addEventListener('livewire:navigated', initCharts);
     </script>
 </body>
 

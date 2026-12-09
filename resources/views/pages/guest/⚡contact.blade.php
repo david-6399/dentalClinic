@@ -245,7 +245,10 @@ new class extends Component {
             $this->notice = '';
         } catch (\App\Exceptions\SlotUnavailableException $exception) {
             unset($this->availableSlots, $this->availableDates);
-            $this->addError('bookingForm.appointment_time', __('This time was just taken, please pick another.'));
+            $message = $exception->isOutsideClinicHours()
+                ? $exception->getMessage()
+                : __('This time was just taken, please pick another.');
+            $this->addError('bookingForm.appointment_time', $message);
         } catch (\DomainException $exception) {
             $this->addError('bookingForm.appointment_time', $exception->getMessage());
         }
@@ -390,13 +393,9 @@ new class extends Component {
                                     @foreach ($c['clinic']['hours'] as $openingHours)
                                         <span class="hours-day">{{ __($openingHours['day']) }}</span>
 
-                                        <span class="hours-time {{ $openingHours['hours'] === 'Closed' ? 'closed' : '' }}">
-                                            {{ $openingHours['hours'] === 'Closed' ? __('Closed') : $openingHours['hours'] }}
-                                        </span>
-{{--                                         
                                         <span class="hours-time {{ ! $openingHours['is_open'] ? 'closed' : '' }}">
                                             {{ $openingHours['hours'] }}
-                                        </span> --}}
+                                        </span>
                                     @endforeach
                                 </div>
                             </div>

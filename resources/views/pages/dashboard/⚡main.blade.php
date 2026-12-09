@@ -1,9 +1,22 @@
 <?php
 
+use App\Services\DashboardStatsService;
+use Carbon\Carbon;
 use Livewire\Component;
 
+new class extends Component
+{
+    public array $appointmentsChart = ['labels' => [], 'data' => []];
 
-new class extends Component {
+    public function mount(DashboardStatsService $stats): void
+    {
+        $today = Carbon::now(config('app.timezone'))->startOfDay();
+        $this->appointmentsChart = $stats->appointmentsPerDay(
+            $today->copy()->subDays(13),
+            $today,
+        );
+    }
+
     public function render()
     {
         return $this->view()->layout('layouts::dashboard');
@@ -104,43 +117,33 @@ new class extends Component {
 
             <!-- Charts Section -->
             <div id="reports" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <!-- Treatment revenue chart -->
                 <div
                     class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow ">
                     <div class="flex items-center justify-between mb-6">
                         <div>
-                            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Treatment revenue
-                            </h2>
-                            <p class="text-sm text-gray-600 dark:text-gray-400">Collected fees over the last
-                                six months</p>
-                        </div>
-                        <div class="flex space-x-2">
-                            <button
-                                class="px-3 py-1 text-xs font-medium bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 rounded-lg">6M</button>
-                            <button
-                                class="px-3 py-1 text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">1Y</button>
+                            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Rendez-vous par jour</h2>
+                            <p class="text-sm text-gray-600 dark:text-gray-400">Les 14 derniers jours</p>
                         </div>
                     </div>
-                    <div class="h-64">
-                        <canvas id="revenueChart"></canvas>
-                    </div>
-                </div>
-
-                <!-- Appointment activity chart -->
-                <div
-                    class="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-lg transition-shadow ">
-                    <div class="flex items-center justify-between mb-6">
-                        <div>
-                            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Appointment
-                                activity</h2>
-                            <p class="text-sm text-gray-600 dark:text-gray-400">Booked and completed visits by month</p>
-                        </div>
-                        <button class="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">
-                            <i data-lucide="more-vertical" class="w-4 h-4 text-gray-500 dark:text-gray-400"></i>
-                        </button>
-                    </div>
-                    <div class="h-64">
-                        <canvas id="appointmentChart"></canvas>
+                    <div
+                        x-data="{ chartLoaded: false }"
+                        x-on:chart-ready.window="if ($event.detail.id === 'appointments-per-day') chartLoaded = true"
+                        class="relative"
+                    >
+                        <div
+                            x-show="!chartLoaded"
+                            x-cloak
+                            aria-hidden="true"
+                            class="absolute inset-0 z-10 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-700"
+                        ></div>
+                        <x-chart
+                            id="appointments-per-day"
+                            type="line"
+                            :labels="$appointmentsChart['labels']"
+                            :datasets="[['label' => 'Rendez-vous', 'data' => $appointmentsChart['data']]]"
+                            :height="256"
+                            title="Rendez-vous"
+                        />
                     </div>
                 </div>
             </div>

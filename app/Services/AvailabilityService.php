@@ -27,7 +27,8 @@ class AvailabilityService
         $localDate = $date->copy()->startOfDay();
         $weekday = Weekday::from($localDate->dayOfWeek);
         $clinicBlocks = $this->clinicHours->blocksFor($weekday);
-        if ($clinicBlocks === []) {
+        
+        if ($clinicBlocks === []) {    
             return [];
         }
 
@@ -37,7 +38,7 @@ class AvailabilityService
             ->get();
         $now = Carbon::now('Africa/Algiers');
         $candidates = [];
-
+        
         foreach ($blocks as $block) {
             $blockStart = Carbon::parse($localDate->format('Y-m-d').' '.$block->start_time, 'Africa/Algiers');
             $blockEnd = Carbon::parse($localDate->format('Y-m-d').' '.$block->end_time, 'Africa/Algiers');

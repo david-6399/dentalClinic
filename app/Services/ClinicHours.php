@@ -24,6 +24,21 @@ class ClinicHours
         return $this->blocksFor($weekday) !== [];
     }
 
+    /**
+     * @return array<int, bool>
+     */
+    public function openDays(): array
+    {
+        $blocksByDay = $this->allBlocks();
+        $openDays = [];
+
+        foreach (Weekday::cases() as $weekday) {
+            $openDays[$weekday->value] = ($blocksByDay[$weekday->value] ?? []) !== [];
+        }
+
+        return $openDays;
+    }
+
     public function summary(): string
     {
         $blocksByDay = $this->allBlocks();
@@ -156,8 +171,8 @@ class ClinicHours
     private function allBlocks(): array
     {
         $blocks = array_fill(Weekday::sunday->value, count(Weekday::cases()), []);
-
         if ($this->hasDatabaseHours()) {
+            
             foreach (ClinicOpeningHour::query()->orderBy('weekday')->orderBy('opens_at')->get() as $row) {
                 $blocks[$row->weekday->value][] = [
                     'opens_at' => substr($row->opens_at, 0, 5),

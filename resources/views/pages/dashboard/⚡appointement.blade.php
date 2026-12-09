@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\Weekday;
 use App\Exceptions\SlotUnavailableException;
 use App\Http\Requests\StoreAppointmentRequest;
 use App\Http\Requests\UpdateAppointmentRequest;
@@ -9,6 +10,7 @@ use App\Models\Service;
 use App\Services\AppointmentService;
 use App\Services\AvailabilityService;
 use App\Services\CatalogService;
+use App\Services\ClinicHours;
 use App\Services\DoctorService;
 use App\Services\PatientService;
 use Carbon\Carbon;
@@ -17,6 +19,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -28,7 +31,17 @@ new class extends Component
 
     public string $statusFilter = '';
 
-    public bool $thisWeek = false;
+    public string $doctorFilter = '';
+
+    public string $sourceFilter = '';
+
+    #[Url(except: '')]
+    public string $dateFrom = '';
+
+    #[Url(except: '')]
+    public string $dateTo = '';
+
+    public string $activeRange = '';
 
     public ?int $editingId = null;
 
@@ -63,14 +76,120 @@ new class extends Component
         return app(AppointmentService::class)->paginate([
             'search' => $this->search,
             'status' => $this->statusFilter,
-            'this_week' => $this->thisWeek,
+            'doctor_id' => $this->doctorFilter,
+            'source' => $this->sourceFilter,
+            'dateFrom' => $this->dateFrom,
+            'dateTo' => $this->dateTo,
             'per_page' => 5,
         ]);
     }
 
-    public function updatedThisWeek(): void
+    #[Computed]
+    public function filterDateRange(): array
     {
+        return app(AppointmentService::class)->normalizedDateRange($this->dateFrom, $this->dateTo);
+    }
+
+    #[Computed]
+    public function clinicOpenDays(): array
+    {
+        return app(ClinicHours::class)->openDays();
+    }
+
+    #[Computed]
+    public function closedWeekdaysInRange(): array
+    {
+        if ($this->dateFrom === '' && $this->dateTo === '') {
+            return [];
+        }
+
+        $dateRange = $this->filterDateRange;
+        if ($dateRange['from'] === null || $dateRange['to'] === null) {
+            $weekdays = Weekday::cases();
+        } else {
+            $date = $dateRange['from']->copy()->startOfDay();
+            $lastDate = $dateRange['to']->copy()->startOfDay();
+            $weekdays = [];
+            $seen = [];
+
+            while ($date->lessThanOrEqualTo($lastDate) && count($seen) < count(Weekday::cases())) {
+                $weekday = Weekday::from($date->dayOfWeek);
+                $seen[$weekday->value] = $weekday;
+                $date->addDay();
+            }
+
+            $weekdays = array_values($seen);
+        }
+
+        return array_values(array_map(
+            static fn (Weekday $weekday): string => $weekday->shortLabel(),
+            array_filter(
+                $weekdays,
+                fn (Weekday $weekday): bool => ! $this->clinicOpenDays[$weekday->value],
+            ),
+        ));
+    }
+
+    #[Computed]
+    public function doctorFilterOptions()
+    {
+        return app(DoctorService::class)->optionsForSelect();
+    }
+
+    public function setRange(string $range): void
+    {
+        $today = Carbon::now(config('app.timezone'))->startOfDay();
+
+        if ($range === 'today') {
+            $from = $today;
+            $to = $today->copy();
+        } elseif ($range === 'tomorrow') {
+            $from = $today->copy()->addDay();
+            $to = $from->copy();
+        } elseif ($range === 'week') {
+            $from = $today->copy()->startOfWeek(app(ClinicHours::class)->weekStartsOn()->value);
+            $to = $from->copy()->addDays(6);
+        } else {
+            throw new InvalidArgumentException('Unsupported appointment date range.');
+        }
+
+        $this->dateFrom = $from->toDateString();
+        $this->dateTo = $to->toDateString();
+        $this->activeRange = $range;
         $this->resetPage();
+    }
+
+    public function clearDateRange(): void
+    {
+        $this->dateFrom = '';
+        $this->dateTo = '';
+        $this->activeRange = '';
+        $this->resetPage();
+    }
+
+    public function updatedDateFrom(): void
+    {
+        $this->normalizeDateInputs();
+        $this->activeRange = '';
+        $this->resetPage();
+    }
+
+    public function updatedDateTo(): void
+    {
+        $this->normalizeDateInputs();
+        $this->activeRange = '';
+        $this->resetPage();
+    }
+
+    private function normalizeDateInputs(): void
+    {
+        if ($this->dateFrom === '' || $this->dateTo === '') {
+            return;
+        }
+
+        $dateRange = app(AppointmentService::class)->normalizedDateRange($this->dateFrom, $this->dateTo);
+        $this->dateFrom = $dateRange['from']->toDateString();
+        $this->dateTo = $dateRange['to']->toDateString();
     }
 
     #[Computed]
@@ -88,6 +207,7 @@ new class extends Component
     #[Computed]
     public function availableSlots(): array
     {
+        
         if ($this->doctorId === '' || $this->serviceId === '' || $this->appointmentDate === '') {
             return [];
         }
@@ -99,12 +219,13 @@ new class extends Component
             return [];
         }
 
+        
         return app(AvailabilityService::class)->getAvailableSlots(
             $doctor,
             $service,
             Carbon::parse($this->appointmentDate, 'Africa/Algiers'),
             $this->editingId,
-        );
+        );;
     }
 
     #[Computed]
@@ -156,6 +277,16 @@ new class extends Component
     }
 
     public function updatedStatusFilter(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedDoctorFilter(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedSourceFilter(): void
     {
         $this->resetPage();
     }
@@ -254,7 +385,7 @@ new class extends Component
     public function saveAppointment(AppointmentService $appointments): void
     {
         if (! $this->formReady) {
-            throw new \LogicException('The appointment form is not ready.');
+            throw new LogicException('The appointment form is not ready.');
         }
 
         $data = [
@@ -416,38 +547,103 @@ new class extends Component
             <section
                 class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
                 aria-label="Appointments list">
+                @php
+                    $appointmentCount = $this->paginatedAppointments->total();
+                    $dateRange = $this->filterDateRange;
+                    $closedWeekdays = $this->closedWeekdaysInRange;
+                @endphp
                 <div
                     class="flex flex-col gap-3 border-b border-gray-200 p-4 dark:border-gray-700 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <div>
                         <h3 class="text-lg font-semibold text-gray-900 dark:text-white">All appointments</h3>
                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                            {{ $this->paginatedAppointments->total() }} scheduled visits</p>
+                            {{ $appointmentCount }} {{ $appointmentCount === 1 ? 'appointment' : 'appointments' }}
+                            @if ($dateRange['from'] !== null && $dateRange['to'] !== null)
+                                , from {{ $dateRange['from']->format('D j M') }} to {{ $dateRange['to']->format('D j M') }}
+                            @elseif ($dateRange['from'] !== null)
+                                , from {{ $dateRange['from']->format('D j M') }} onward
+                            @elseif ($dateRange['to'] !== null)
+                                , through {{ $dateRange['to']->format('D j M') }}
+                            @endif
+                        </p>
+                        @if ($closedWeekdays !== [])
+                            <p class="mt-1 inline-flex rounded-md border border-accent-200 bg-accent-50 px-2 py-0.5 text-xs font-medium text-accent-700 dark:border-accent-800 dark:bg-accent-950/40 dark:text-accent-300">
+                                Closed: {{ implode(', ', $closedWeekdays) }}
+                            </p>
+                        @endif
                     </div>
-                    <div class="flex flex-col gap-3 sm:flex-row">
-                        <label class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
-                            <input type="checkbox" wire:model.live="thisWeek"
-                                class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
-                            <span>{{ __('This week') }}</span>
-                        </label>
-                        <label class="relative">
-                            <span class="sr-only">Search appointments</span>
-                            <i data-lucide="search"
-                                class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"></i>
-                            <input wire:model.live.debounce.300ms="search" type="search"
-                                placeholder="Search patient or treatment"
-                                class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white sm:w-64">
-                        </label>
-                        <label>
-                            <span class="sr-only">Filter by status</span>
-                            <select wire:model.live="statusFilter"
-                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 sm:w-40">
-                                <option value="">All statuses</option>
-                                <option value="confirmed">Confirmed</option>
-                                <option value="completed">Completed</option>
-                                <option value="cancelled">Cancelled</option>
-                                <option value="no_show">No-show</option>
-                            </select>
-                        </label>
+                    <div class="flex flex-col gap-3 sm:flex-1">
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                            <label class="relative">
+                                <span class="sr-only">Search appointments</span>
+                                <i data-lucide="search"
+                                    class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"></i>
+                                <input wire:model.live.debounce.300ms="search" type="search"
+                                    placeholder="Search patient or treatment"
+                                    class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                            </label>
+                            <label>
+                                <span class="sr-only">Filter by doctor</span>
+                                <select wire:model.live="doctorFilter"
+                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
+                                    <option value="">All doctors</option>
+                                    @foreach ($this->doctorFilterOptions as $doctor)
+                                        <option value="{{ $doctor->id }}">{{ $doctor->name }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label>
+                                <span class="sr-only">Filter by status</span>
+                                <select wire:model.live="statusFilter"
+                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
+                                    <option value="">All statuses</option>
+                                    <option value="pending">Pending</option>
+                                    <option value="confirmed">Confirmed</option>
+                                    <option value="completed">Completed</option>
+                                    <option value="cancelled">Cancelled</option>
+                                    <option value="no_show">No-show</option>
+                                </select>
+                            </label>
+                            <label>
+                                <span class="sr-only">Filter by source</span>
+                                <select wire:model.live="sourceFilter"
+                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
+                                    <option value="">All sources</option>
+                                    <option value="online">Online</option>
+                                    <option value="phone">Phone</option>
+                                    <option value="walk_in">Walk-in</option>
+                                    <option value="other">Other</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <label class="text-xs font-medium text-gray-600 dark:text-gray-300">
+                                    <span class="mb-1 block">Start date</span>
+                                    <input type="date" wire:model.live="dateFrom"
+                                        class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                                </label>
+                                <label class="text-xs font-medium text-gray-600 dark:text-gray-300">
+                                    <span class="mb-1 block">End date</span>
+                                    <input type="date" wire:model.live="dateTo"
+                                        class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white">
+                                </label>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                @foreach (['today' => 'Today', 'tomorrow' => 'Tomorrow', 'week' => 'This week'] as $range => $label)
+                                    <button type="button" wire:click="setRange('{{ $range }}')"
+                                        @class([
+                                            'rounded-lg border px-3 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
+                                            'border-primary-600 bg-primary-600 text-white hover:bg-primary-700' => $activeRange === $range,
+                                            'border-gray-300 bg-white text-gray-700 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-primary-950/40 dark:hover:text-primary-300' => $activeRange !== $range,
+                                        ])>{{ $label }}</button>
+                                @endforeach
+                                <button type="button" wire:click="clearDateRange"
+                                    class="rounded-lg border border-accent-200 px-3 py-2 text-sm font-medium text-accent-700 transition hover:bg-accent-50 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-accent-800 dark:text-accent-300 dark:hover:bg-accent-950/40">
+                                    Clear
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -483,6 +679,11 @@ new class extends Component
                                     <dd class="mt-0.5 text-gray-800 dark:text-gray-200">
                                         {{ $appointment->starts_at->format('M j') }} ·
                                         {{ $appointment->starts_at->format('g:i A') }}
+                                        @if (! $this->clinicOpenDays[$appointment->starts_at->dayOfWeek])
+                                            <span class="mt-1 inline-flex rounded-md border border-accent-200 bg-accent-50 px-2 py-0.5 text-xs font-medium text-accent-700 dark:border-accent-800 dark:bg-accent-950/40 dark:text-accent-300">
+                                                Closed
+                                            </span>
+                                        @endif
                                         @if ($this->appointmentOutsideSchedule($appointment))
                                             <span class="mt-1 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
                                                 {{ __('Outside working hours') }}
@@ -518,7 +719,9 @@ new class extends Component
                             </div>
                         </article>
                     @empty
-                        <p class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">No appointments found.</p>
+                        <p class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+                            {{ $dateFrom !== '' || $dateTo !== '' ? 'No appointment in this period' : 'No appointments found.' }}
+                        </p>
                     @endforelse
                 </div>
 
@@ -564,6 +767,11 @@ new class extends Component
                                         <p class="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
                                             {{ $appointment->starts_at->format('g:i A') }}
                                         </p>
+                                        @if (! $this->clinicOpenDays[$appointment->starts_at->dayOfWeek])
+                                            <span class="mt-1 inline-flex rounded-md border border-accent-200 bg-accent-50 px-2 py-0.5 text-xs font-medium text-accent-700 dark:border-accent-800 dark:bg-accent-950/40 dark:text-accent-300">
+                                                Closed
+                                            </span>
+                                        @endif
                                         @if ($this->appointmentOutsideSchedule($appointment))
                                             <span class="mt-1 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
                                                 {{ __('Outside working hours') }}
@@ -626,9 +834,12 @@ new class extends Component
                                 <tr>
                                     <td colspan="6" class="px-6 py-12 text-center">
                                         <i data-lucide="calendar-x" class="mx-auto h-8 w-8 text-gray-400"></i>
-                                        <p class="mt-2 text-sm font-medium text-gray-900 dark:text-white">No
-                                            appointments found</p>
-                                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Try another search or create a new appointment.</p>
+                                        <p class="mt-2 text-sm font-medium text-gray-900 dark:text-white">
+                                            {{ $dateFrom !== '' || $dateTo !== '' ? 'No appointment in this period' : 'No appointments found' }}
+                                        </p>
+                                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                                            {{ $dateFrom !== '' || $dateTo !== '' ? 'Try another date range or create a new appointment.' : 'Try another search or create a new appointment.' }}
+                                        </p>
                                     </td>
                                 </tr>
                             @endforelse
@@ -771,7 +982,7 @@ new class extends Component
                                     {{ __('Current appointment time: :time', ['time' => $appointmentTime]) }}
                                 </p>
                             @endif
-                            @if ($this->availableSlots !== [])
+                            @if ($this->availableSlots !== [])                        
                                 <div class="flex flex-wrap gap-2">
                                     @foreach ($this->availableSlots as $slot)
                                         <button type="button" wire:click="selectAppointmentTime('{{ $slot }}')"

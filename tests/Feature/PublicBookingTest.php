@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\Weekday;
 use App\Exceptions\SlotUnavailableException;
 use App\Mail\BookingRequestReceived;
 use App\Mail\ClinicContactMessage;
@@ -10,6 +11,7 @@ use App\Models\Service;
 use App\Services\AppointmentService;
 use App\Services\AvailabilityService;
 use App\Services\ClinicData;
+use App\Services\ClinicHours;
 use App\Services\PublicBookingService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Mail;
@@ -240,6 +242,37 @@ it('rejects unavailable slots and sequential duplicate bookings', function () {
             'appointment_time' => '09:15',
         ])))->toThrow(SlotUnavailableException::class)
         ->and(Appointment::query()->count())->toBe(1);
+});
+
+it('shows a friendly message when a submitted slot falls outside clinic hours', function () {
+    [$doctor, $service] = publicBookingSetup();
+    app(ClinicHours::class)->save([
+        'address' => '42 Rue Test, Alger',
+        'phone' => '+213 555 12 34 56',
+        'email' => 'clinic@example.test',
+        'week_starts_on' => Weekday::sunday->value,
+        'schedules' => [
+            [
+                'weekday' => Weekday::monday->value,
+                'start_time' => '10:00',
+                'end_time' => '12:00',
+            ],
+        ],
+    ]);
+
+    Livewire::withQueryParams([
+        'tab' => 'booking',
+        'service' => $service->slug,
+        'doctor' => (string) $doctor->id,
+    ])->test('pages::guest.contact')
+        ->set('bookingForm.appointment_date', '2026-11-23')
+        ->set('bookingForm.appointment_time', '09:00')
+        ->set('bookingForm.first_name', 'Amel')
+        ->set('bookingForm.last_name', 'Bensaid')
+        ->set('bookingForm.phone', '0555123456')
+        ->call('submitBooking')
+        ->assertHasErrors(['bookingForm.appointment_time'])
+        ->assertSee('This time is outside the clinic opening hours.');
 });
 
 it('enforces the active appointment limit and survives notification mail failures', function () {
