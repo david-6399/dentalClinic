@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\DoctorStatus;
 use App\Enums\Weekday;
 use App\Models\Doctor;
+use App\Notifications\ScheduleConflict;
 use Carbon\Carbon;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
@@ -14,6 +15,8 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class DoctorService
 {
@@ -79,7 +82,17 @@ class DoctorService
 
     public function update(Doctor $doctor, array $data): Doctor
     {
-        return DB::transaction(function () use ($doctor, $data): Doctor {
+        $previousSchedules = $doctor->schedules()->get()
+            ->map(fn ($schedule): array => [
+                'weekday' => $schedule->weekday->value,
+                'start_time' => substr($schedule->start_time, 0, 5),
+                'end_time' => substr($schedule->end_time, 0, 5),
+            ])
+            ->sortBy(fn (array $schedule): string => implode(':', $schedule))
+            ->values()
+            ->all();
+
+        $updatedDoctor = DB::transaction(function () use ($doctor, $data): Doctor {
             $doctor->fill($this->prepareData($data));
             $doctor->save();
             $this->handlePhoto($doctor, $data);
@@ -89,6 +102,56 @@ class DoctorService
 
             return $doctor->fresh(['schedules']);
         });
+
+        $updatedSchedules = $updatedDoctor->schedules
+            ->map(fn ($schedule): array => [
+                'weekday' => $schedule->weekday->value,
+                'start_time' => substr($schedule->start_time, 0, 5),
+                'end_time' => substr($schedule->end_time, 0, 5),
+            ])
+            ->sortBy(fn (array $schedule): string => implode(':', $schedule))
+            ->values()
+            ->all();
+
+        if ($previousSchedules !== $updatedSchedules) {
+            $this->notifyScheduleConflicts($updatedDoctor);
+        }
+
+        return $updatedDoctor;
+    }
+
+    private function notifyScheduleConflicts(Doctor $doctor): void
+    {
+        try {
+            $appointments = $doctor->appointments()
+                ->where('starts_at', '>=', Carbon::now(config('app.timezone')))
+                ->whereNotIn('status', ['cancelled', 'no_show'])
+                ->with(['service' => fn ($query) => $query->withTrashed()])
+                ->get();
+            $conflictCount = $appointments->filter(function ($appointment) use ($doctor): bool {
+                if ($appointment->service === null) {
+                    return false;
+                }
+
+                $end = $appointment->ends_at
+                    ?? $appointment->starts_at->copy()->addMinutes($appointment->service->duration_minutes);
+
+                return ! $this->isWithinSchedule($doctor, $appointment->starts_at, $end);
+            })->count();
+
+            if ($conflictCount > 0) {
+                app(ClinicNotificationService::class)->notifyStaff(
+                    new ScheduleConflict($doctor, $conflictCount),
+                    'schedule_conflict',
+                    ['doctor_id' => $doctor->id],
+                );
+            }
+        } catch (Throwable $exception) {
+            Log::error('Could not notify clinic about doctor schedule conflicts.', [
+                'doctor_id' => $doctor->id,
+                'exception' => $exception,
+            ]);
+        }
     }
 
     public function syncSchedules(Doctor $doctor, array $schedules): void

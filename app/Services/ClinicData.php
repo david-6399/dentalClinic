@@ -66,6 +66,7 @@ class ClinicData
                 ],
                 'clinic' => [
                     'name' => self::validString($clinic['name'] ?? null, self::DEFAULT_CLINIC['name']),
+                    'logo' => self::validString($clinic['logo'] ?? null, asset('images/clinic-logo.svg')),
                     'email' => self::validEmail($settings['email'] ?? null, $clinicEmail),
                     'phone' => self::validString($settings['phone'] ?? null, self::validString(
                         $clinic['phone'] ?? null,
