@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\NotificationPreferences;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -23,6 +24,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'name',
         'email',
         'password',
+        'notification_preferences',
     ];
 
     /**
@@ -45,6 +47,16 @@ class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'notification_preferences' => 'array',
         ];
+    }
+
+    public function wantsMail(string $type): bool
+    {
+        $preferences = $this->notification_preferences;
+
+        $default = NotificationPreferences::defaults()[$type] ?? false;
+
+        return (bool) (is_array($preferences) ? ($preferences[$type] ?? $default) : $default);
     }
 }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64" role="img" aria-labelledby="title">
+  <title id="title">Nova Dental Clinic</title>
+  <rect width="64" height="64" rx="14" fill="#2563eb"/>
+  <path d="M32 13c-10 0-16 7-16 16 0 7 4 11 5 18 1 4 3 6 5 6 3 0 3-7 6-7s3 7 6 7c2 0 4-2 5-6 1-7 5-11 5-18 0-9-6-16-16-16z" fill="#fff"/>
+  <text x="78" y="29" fill="#1f2937" font-family="Arial,sans-serif" font-size="16" font-weight="700">Nova Dental</text>
+  <text x="78" y="48" fill="#6b7280" font-family="Arial,sans-serif" font-size="12">Clinic</text>
+</svg>

@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\NotificationPreferences;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Livewire\Component;
@@ -16,10 +17,16 @@ new class extends Component
 
     public string $password_confirmation = '';
 
+    public array $notificationPreferences = [];
+
     public function mount(): void
     {
-        $this->name = auth()->user()->name;
-        $this->email = auth()->user()->email;
+        $user = auth()->user();
+        $this->name = $user->name;
+        $this->email = $user->email;
+        foreach (NotificationPreferences::defaults() as $type => $default) {
+            $this->notificationPreferences[$type] = $user->wantsMail($type);
+        }
     }
 
     public function saveProfile(): void
@@ -72,6 +79,24 @@ new class extends Component
 
         $this->reset('currentPassword', 'password', 'password_confirmation');
         session()->flash('password-saved', 'Password updated successfully.');
+    }
+
+    public function saveNotificationPreferences(): void
+    {
+        $rules = [];
+        foreach (NotificationPreferences::defaults() as $type => $default) {
+            $rules["notificationPreferences.{$type}"] = ['required', 'boolean'];
+        }
+
+        $validated = $this->validate($rules);
+        $preferences = $validated['notificationPreferences'];
+        $preferences[NotificationPreferences::APPOINTMENT_STARTING_SOON] = false;
+
+        $user = auth()->user();
+        $user->notification_preferences = $preferences;
+        $user->save();
+
+        session()->flash('notification-preferences-saved', __('Préférences de notification enregistrées.'));
     }
 
     public function render()
@@ -148,6 +173,52 @@ new class extends Component
                     </button>
                     @if (session('profile-saved'))
                         <p role="status" class="text-sm text-green-700 dark:text-green-400">{{ session('profile-saved') }}</p>
+                    @endif
+                </div>
+            </form>
+        </section>
+
+        <section class="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800 sm:p-6">
+            <div class="mb-5">
+                <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ __('Notifications') }}</h2>
+                <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                    {{ __('Choisissez les notifications à recevoir par courriel.') }}
+                </p>
+            </div>
+            <form wire:submit="saveNotificationPreferences" class="space-y-3">
+                @php
+                    $emailTypes = [
+                        NotificationPreferences::ONLINE_BOOKING => __('Nouvelles réservations en ligne'),
+                        NotificationPreferences::SCHEDULE_CONFLICT => __('Conflits d’horaires'),
+                        NotificationPreferences::APPOINTMENT_CANCELLED => __('Rendez-vous annulés ou manqués'),
+                        NotificationPreferences::CONTACT_MESSAGE => __('Messages du formulaire de contact'),
+                    ];
+                @endphp
+                @foreach ($emailTypes as $type => $label)
+                    <label class="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-4 py-3 dark:border-gray-700">
+                        <span class="text-sm font-medium text-gray-700 dark:text-gray-200">{{ $label }}</span>
+                        <input type="checkbox" role="switch" wire:model="notificationPreferences.{{ $type }}"
+                            class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-700">
+                    </label>
+                @endforeach
+                <label class="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-4 py-3 dark:border-gray-700">
+                    <span class="text-sm font-medium text-gray-700 dark:text-gray-200">{{ __('Résumé quotidien par courriel') }}</span>
+                    <input type="checkbox" role="switch" wire:model="notificationPreferences.{{ NotificationPreferences::DAILY_SUMMARY }}"
+                        class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-700">
+                </label>
+                <div class="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-4 py-3 dark:border-gray-700">
+                    <span class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ __('Rappels de rendez-vous imminents') }}</span>
+                    <input type="checkbox" role="switch" disabled
+                        aria-label="{{ __('Les rappels imminents sont uniquement disponibles dans le tableau de bord') }}"
+                        class="h-4 w-4 rounded border-gray-300 text-gray-400 dark:border-gray-600 dark:bg-gray-700">
+                </div>
+                <div class="flex flex-wrap items-center gap-4 pt-2">
+                    <button type="submit"
+                        class="rounded-lg bg-primary-600 px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800">
+                        {{ __('Enregistrer les préférences') }}
+                    </button>
+                    @if (session('notification-preferences-saved'))
+                        <p role="status" class="text-sm text-green-700 dark:text-green-400">{{ session('notification-preferences-saved') }}</p>
                     @endif
                 </div>
             </form>

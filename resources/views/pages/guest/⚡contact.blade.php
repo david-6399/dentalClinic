@@ -1,11 +1,14 @@
 <?php
 
+use App\Exceptions\SlotUnavailableException;
 use App\Livewire\Forms\ContactMessageForm;
 use App\Livewire\Forms\PublicBookingForm;
 use App\Mail\ClinicContactMessage;
 use App\Models\Doctor;
 use App\Models\Service;
+use App\Notifications\NewContactMessage;
 use App\Services\ClinicData;
+use App\Services\ClinicNotificationService;
 use App\Services\DoctorService;
 use App\Services\PageContent;
 use App\Services\PublicBookingService;
@@ -17,16 +20,23 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
-new class extends Component {
+new class extends Component
+{
     public ContactMessageForm $contactForm;
+
     public PublicBookingForm $bookingForm;
+
     #[Url(except: 'message')]
     public string $tab = 'message';
+
     #[Url(except: '')]
     public string $service = '';
+
     #[Url(except: '')]
     public string $doctor = '';
+
     public string $notice = '';
+
     public ?array $confirmation = null;
 
     public function mount(): void
@@ -214,9 +224,17 @@ new class extends Component {
                 $data['phone'] ?: null,
                 $data['message'],
             ));
+            try {
+                app(ClinicNotificationService::class)->notifyStaff(
+                    new NewContactMessage($data['name'], mb_substr(trim($data['message']), 0, 80)),
+                    'contact_message',
+                );
+            } catch (Throwable $exception) {
+                Log::error('Public contact message notification failed.', ['exception' => $exception]);
+            }
             $this->contactForm->reset();
             $this->notice = __('Your message has been sent. We will get back to you soon.');
-        } catch (\Throwable $exception) {
+        } catch (Throwable $exception) {
             Log::error('Public contact message email failed.', ['exception' => $exception]);
             $this->notice = __('We could not send your message right now. Please try again later.');
         }
@@ -243,10 +261,10 @@ new class extends Component {
                 'duration' => $appointment->service->duration_minutes,
             ];
             $this->notice = '';
-        } catch (\App\Exceptions\SlotUnavailableException $exception) {
+        } catch (SlotUnavailableException $exception) {
             unset($this->availableSlots, $this->availableDates);
             $this->addError('bookingForm.appointment_time', __('This time was just taken, please pick another.'));
-        } catch (\DomainException $exception) {
+        } catch (DomainException $exception) {
             $this->addError('bookingForm.appointment_time', $exception->getMessage());
         }
     }

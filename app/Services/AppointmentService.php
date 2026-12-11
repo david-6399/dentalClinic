@@ -5,12 +5,15 @@ namespace App\Services;
 use App\Models\Appointment;
 use App\Models\Doctor;
 use App\Models\Service;
+use App\Notifications\AppointmentCancelled;
 use Carbon\Carbon;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use Throwable;
 
 class AppointmentService
 {
@@ -40,6 +43,10 @@ class AppointmentService
             ])
             ->when($search !== '', fn (Builder $query) => $query->search($search))
             ->when($status !== null && $status !== '', fn (Builder $query) => $query->where('status', $status))
+            ->when(
+                filled($filters['appointment_id'] ?? null),
+                fn (Builder $query) => $query->whereKey((int) $filters['appointment_id']),
+            )
             ->when($weekStart !== null, fn (Builder $query) => $query
                 ->where('starts_at', '>=', $weekStart)
                 ->where('starts_at', '<', $weekEnd))
@@ -134,11 +141,30 @@ class AppointmentService
             throw new InvalidArgumentException('A cancellation reason is required.');
         }
 
-        $appointment->status = $status;
-        $appointment->cancellation_reason = $status === 'cancelled' ? trim((string) $reason) : null;
-        $appointment->save();
+        $previousStatus = $appointment->status;
+        DB::transaction(function () use ($appointment, $status, $reason): void {
+            $appointment->status = $status;
+            $appointment->cancellation_reason = $status === 'cancelled' ? trim((string) $reason) : null;
+            $appointment->save();
+        });
 
-        return $this->find($appointment->id);
+        $updated = $this->find($appointment->id);
+        if ($previousStatus !== $status && in_array($status, ['cancelled', 'no_show'], true)) {
+            try {
+                app(ClinicNotificationService::class)->notifyStaff(
+                    new AppointmentCancelled($updated),
+                    'appointment_status_changed',
+                    ['appointment_id' => $updated->id],
+                );
+            } catch (Throwable $exception) {
+                Log::error('Appointment status notification failed.', [
+                    'appointment_id' => $updated->id,
+                    'exception' => $exception,
+                ]);
+            }
+        }
+
+        return $updated;
     }
 
     public function delete(Appointment $appointment): bool

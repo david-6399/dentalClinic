@@ -1,18 +1,22 @@
 <?php
 
 use App\Exceptions\SlotUnavailableException;
-use App\Mail\BookingRequestReceived;
 use App\Mail\ClinicContactMessage;
 use App\Models\Appointment;
 use App\Models\Doctor;
 use App\Models\Patient;
 use App\Models\Service;
+use App\Models\User;
+use App\Notifications\NewContactMessage;
+use App\Notifications\NewOnlineBooking;
 use App\Services\AppointmentService;
 use App\Services\AvailabilityService;
 use App\Services\ClinicData;
+use App\Services\ClinicNotificationService;
 use App\Services\PublicBookingService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 function publicBookingSetup(array $serviceAttributes = []): array
@@ -194,6 +198,7 @@ it('removes pending bookings from slots and restores cancelled slots', function 
 
 it('reuses existing patients without overwriting their saved details and emails the clinic', function () {
     Mail::fake();
+    Notification::fake();
     [$doctor, $service] = publicBookingSetup();
     $patient = Patient::factory()->create([
         'first_name' => 'Saved',
@@ -217,7 +222,7 @@ it('reuses existing patients without overwriting their saved details and emails 
         ->and($patient->fresh()->first_name)->toBe('Saved')
         ->and($patient->fresh()->email)->toBe('saved@example.test');
 
-    Mail::assertSent(BookingRequestReceived::class);
+    Notification::assertSentOnDemand(NewOnlineBooking::class);
 });
 
 it('rejects unavailable slots and sequential duplicate bookings', function () {
@@ -262,7 +267,11 @@ it('enforces the active appointment limit and survives notification mail failure
         ->toThrow(DomainException::class);
 
     $patient->appointments()->delete();
-    Mail::shouldReceive('to')->once()->andThrow(new RuntimeException('Mail transport unavailable.'));
+    Notification::fake();
+    $notifications = Mockery::mock(ClinicNotificationService::class);
+    $notifications->shouldReceive('notifyStaff')->once()->andThrow(new RuntimeException('Notification unavailable.'));
+    $notifications->shouldReceive('staffEmailAddresses')->once()->andReturn([]);
+    app()->instance(ClinicNotificationService::class, $notifications);
 
     $appointment = app(PublicBookingService::class)->book(publicBookingData($doctor, $service));
 
@@ -272,6 +281,8 @@ it('enforces the active appointment limit and survives notification mail failure
 
 it('sends validated contact messages and rejects filled booking honeypots', function () {
     Mail::fake();
+    Notification::fake();
+    $admin = User::factory()->admin()->create();
 
     Livewire::test('pages::guest.contact')
         ->call('sendMessage')
@@ -291,6 +302,9 @@ it('sends validated contact messages and rejects filled booking honeypots', func
         ->assertSee('Your message has been sent.');
 
     Mail::assertSent(ClinicContactMessage::class);
+    Notification::assertSentTo($admin, NewContactMessage::class, function ($notification, array $channels): bool {
+        return $channels === ['database'] && mb_strlen($notification->messageExcerpt) <= 80;
+    });
 
     [$doctor, $service] = publicBookingSetup();
     Livewire::withQueryParams([

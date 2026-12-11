@@ -17,6 +17,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -29,6 +30,9 @@ new class extends Component
     public string $statusFilter = '';
 
     public bool $thisWeek = false;
+
+    #[Url(as: 'appointment', except: '')]
+    public string $appointmentFilter = '';
 
     public ?int $editingId = null;
 
@@ -64,11 +68,17 @@ new class extends Component
             'search' => $this->search,
             'status' => $this->statusFilter,
             'this_week' => $this->thisWeek,
+            'appointment_id' => $this->appointmentFilter,
             'per_page' => 5,
         ]);
     }
 
     public function updatedThisWeek(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedAppointmentFilter(): void
     {
         $this->resetPage();
     }
@@ -254,7 +264,7 @@ new class extends Component
     public function saveAppointment(AppointmentService $appointments): void
     {
         if (! $this->formReady) {
-            throw new \LogicException('The appointment form is not ready.');
+            throw new LogicException('The appointment form is not ready.');
         }
 
         $data = [
@@ -416,6 +426,14 @@ new class extends Component
             <section
                 class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
                 aria-label="Appointments list">
+                @if ($appointmentFilter !== '')
+                    <div class="flex items-center justify-between border-b border-primary-200 bg-primary-50 px-4 py-2 text-sm text-primary-800 dark:border-primary-800 dark:bg-primary-950/30 dark:text-primary-200">
+                        <span>{{ __('Rendez-vous affiché : #:id', ['id' => $appointmentFilter]) }}</span>
+                        <button type="button" wire:click="$set('appointmentFilter', '')" class="font-medium underline">
+                            {{ __('Effacer le filtre') }}
+                        </button>
+                    </div>
+                @endif
                 <div
                     class="flex flex-col gap-3 border-b border-gray-200 p-4 dark:border-gray-700 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <div>

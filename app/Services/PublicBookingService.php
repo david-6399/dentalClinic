@@ -2,16 +2,17 @@
 
 namespace App\Services;
 
-use App\Mail\BookingRequestReceived;
 use App\Models\Appointment;
 use App\Models\Doctor;
 use App\Models\Service;
+use App\Notifications\NewOnlineBooking;
 use App\Support\PhoneNumber;
 use Carbon\Carbon;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Throwable;
 
 class PublicBookingService
 {
@@ -147,10 +148,27 @@ class PublicBookingService
             ])->load(['patient', 'doctor', 'service']);
         });
 
+        $notification = new NewOnlineBooking($appointment);
+        $notifications = app(ClinicNotificationService::class);
         try {
-            Mail::to(ClinicData::mailRecipient())->send(new BookingRequestReceived($appointment));
-        } catch (\Throwable $exception) {
-            Log::error('Online booking notification email failed.', [
+            $notifications->notifyStaff($notification, 'online_booking', [
+                'appointment_id' => $appointment->id,
+            ]);
+        } catch (Throwable $exception) {
+            Log::error('Online booking staff notification failed.', [
+                'appointment_id' => $appointment->id,
+                'exception' => $exception,
+            ]);
+        }
+
+        try {
+            $clinicEmail = ClinicData::mailRecipient();
+            $staffEmails = $notifications->staffEmailAddresses();
+            if (! in_array(mb_strtolower($clinicEmail), $staffEmails, true)) {
+                Notification::route('mail', $clinicEmail)->notify($notification);
+            }
+        } catch (Throwable $exception) {
+            Log::error('Online booking clinic email failed.', [
                 'appointment_id' => $appointment->id,
                 'exception' => $exception,
             ]);
