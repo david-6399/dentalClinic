@@ -263,16 +263,16 @@ new class extends Component
             $this->notice = '';
         } catch (SlotUnavailableException $exception) {
             unset($this->availableSlots, $this->availableDates);
-<<<<<<< HEAD
+
             $message = $exception->isOutsideClinicHours()
                 ? $exception->getMessage()
                 : __('This time was just taken, please pick another.');
             $this->addError('bookingForm.appointment_time', $message);
         } catch (\DomainException $exception) {
-=======
+
             $this->addError('bookingForm.appointment_time', __('This time was just taken, please pick another.'));
         } catch (DomainException $exception) {
->>>>>>> db
+
             $this->addError('bookingForm.appointment_time', $exception->getMessage());
         }
     }

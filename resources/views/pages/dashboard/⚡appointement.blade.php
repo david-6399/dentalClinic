@@ -55,6 +55,8 @@ new class extends Component
 
     public string $patientSearch = '';
 
+    public $thisWeek = '' ;
+
     public string $serviceId = '';
 
     public string $doctorId = '';
@@ -79,15 +81,15 @@ new class extends Component
         return app(AppointmentService::class)->paginate([
             'search' => $this->search,
             'status' => $this->statusFilter,
-<<<<<<< HEAD
+
             'doctor_id' => $this->doctorFilter,
             'source' => $this->sourceFilter,
             'dateFrom' => $this->dateFrom,
             'dateTo' => $this->dateTo,
-=======
+
             'this_week' => $this->thisWeek,
             'appointment_id' => $this->appointmentFilter,
->>>>>>> db
+
             'per_page' => 5,
         ]);
     }
@@ -167,7 +169,7 @@ new class extends Component
         $this->resetPage();
     }
 
-<<<<<<< HEAD
+
     public function clearDateRange(): void
     {
         $this->dateFrom = '';
@@ -201,13 +203,13 @@ new class extends Component
         $this->dateTo = $dateRange['to']->toDateString();
     }
 
-=======
+
     public function updatedAppointmentFilter(): void
     {
         $this->resetPage();
     }
 
->>>>>>> db
+
     #[Computed]
     public function serviceOptions(): array
     {
@@ -563,13 +565,13 @@ new class extends Component
             <section
                 class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
                 aria-label="Appointments list">
-<<<<<<< HEAD
+
                 @php
                     $appointmentCount = $this->paginatedAppointments->total();
                     $dateRange = $this->filterDateRange;
                     $closedWeekdays = $this->closedWeekdaysInRange;
                 @endphp
-=======
+
                 @if ($appointmentFilter !== '')
                     <div class="flex items-center justify-between border-b border-primary-200 bg-primary-50 px-4 py-2 text-sm text-primary-800 dark:border-primary-800 dark:bg-primary-950/30 dark:text-primary-200">
                         <span>{{ __('Rendez-vous affiché : #:id', ['id' => $appointmentFilter]) }}</span>
@@ -578,7 +580,7 @@ new class extends Component
                         </button>
                     </div>
                 @endif
->>>>>>> db
+
                 <div
                     class="flex flex-col gap-3 border-b border-gray-200 p-4 dark:border-gray-700 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <div>

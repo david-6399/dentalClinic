@@ -13,11 +13,8 @@ use App\Notifications\NewOnlineBooking;
 use App\Services\AppointmentService;
 use App\Services\AvailabilityService;
 use App\Services\ClinicData;
-<<<<<<< HEAD
 use App\Services\ClinicHours;
-=======
 use App\Services\ClinicNotificationService;
->>>>>>> db
 use App\Services\PublicBookingService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Mail;

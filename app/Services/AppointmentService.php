@@ -22,58 +22,71 @@ class AppointmentService
         private readonly DoctorService $doctors,
     ) {}
 
-    public function paginate(array $filters = []): LengthAwarePaginator
-    {
-        $search = trim((string) ($filters['search'] ?? ''));
-        $status = $filters['status'] ?? null;
-        $doctorId = $filters['doctor_id'] ?? null;
-        $source = $filters['source'] ?? null;
-        $dateRange = $this->normalizedDateRange(
-            $filters['dateFrom'] ?? null,
-            $filters['dateTo'] ?? null,
+    
+public function paginate(array $filters = []): LengthAwarePaginator
+{
+    $search = trim((string) ($filters['search'] ?? ''));
+    $status = $filters['status'] ?? null;
+    $doctorId = $filters['doctor_id'] ?? null;
+    $source = $filters['source'] ?? null;
+
+    $dateRange = $this->normalizedDateRange(
+        $filters['dateFrom'] ?? null,
+        $filters['dateTo'] ?? null,
+    );
+
+    $weekStart = ($filters['this_week'] ?? false)
+        ? Carbon::now(config('app.timezone'))
+            ->startOfWeek(app(ClinicHours::class)->weekStartsOn()->value)
+        : null;
+
+    $query = Appointment::query()
+        ->with([
+            'patient',
+            'doctor' => fn ($query) => $query->withTrashed()->with('schedules'),
+            'service' => fn ($query) => $query->withTrashed(),
+        ])
+        ->when($search !== '', fn (Builder $query) => $query->search($search))
+        ->when(
+            $status !== null && $status !== '',
+            fn (Builder $query) => $query->where('status', $status)
+        )
+        ->when(
+            $doctorId !== null && $doctorId !== '',
+            fn (Builder $query) => $query->where('doctor_id', $doctorId)
+        )
+        ->when(
+            $source !== null && $source !== '',
+            fn (Builder $query) => $query->where('source', $source)
+        )
+        ->when(
+            filled($filters['appointment_id'] ?? null),
+            fn (Builder $query) => $query->whereKey((int) $filters['appointment_id'])
         );
-        $weekStart = ($filters['this_week'] ?? false)
-            ? Carbon::now(config('app.timezone'))->startOfWeek(app(ClinicHours::class)->weekStartsOn()->value)
-            : null;
 
-        $query = Appointment::query()
-            ->with([
-                'patient',
-                'doctor' => fn ($query) => $query->withTrashed()->with('schedules'),
-                'service' => fn ($query) => $query->withTrashed(),
-            ])
-            ->when($search !== '', fn (Builder $query) => $query->search($search))
-            ->when($status !== null && $status !== '', fn (Builder $query) => $query->where('status', $status))
-<<<<<<< HEAD
-            ->when($doctorId !== null && $doctorId !== '', fn (Builder $query) => $query->where('doctor_id', $doctorId))
-            ->when($source !== null && $source !== '', fn (Builder $query) => $query->where('source', $source));
-
+        // Date range filtering
         if ($dateRange['from'] !== null && $dateRange['to'] !== null) {
-            $query->whereBetween('starts_at', [$dateRange['from'], $dateRange['to']]);
+            $query->whereBetween('starts_at', [
+                $dateRange['from'],
+                $dateRange['to'],
+            ]);
         } elseif ($dateRange['from'] !== null) {
             $query->where('starts_at', '>=', $dateRange['from']);
         } elseif ($dateRange['to'] !== null) {
             $query->where('starts_at', '<=', $dateRange['to']);
         }
 
+        // Current week filtering
         if ($weekStart !== null) {
             $query->where('starts_at', '>=', $weekStart)
                 ->where('starts_at', '<', $weekStart->copy()->addWeek());
         }
 
         return $query
-=======
-            ->when(
-                filled($filters['appointment_id'] ?? null),
-                fn (Builder $query) => $query->whereKey((int) $filters['appointment_id']),
-            )
-            ->when($weekStart !== null, fn (Builder $query) => $query
-                ->where('starts_at', '>=', $weekStart)
-                ->where('starts_at', '<', $weekEnd))
->>>>>>> db
             ->orderBy('starts_at')
             ->paginate(max(1, (int) ($filters['per_page'] ?? 10)));
     }
+
 
     /**
      * @return array{from: ?Carbon, to: ?Carbon}
