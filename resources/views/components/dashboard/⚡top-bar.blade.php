@@ -1,11 +1,15 @@
 <?php
 
+use App\Services\GlobalSearchService;
 use Carbon\Carbon;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 new class extends Component
 {
+    public string $search = '';
+
     public int $unreadNotificationsCount = 0;
 
     #[Locked]
@@ -15,6 +19,12 @@ new class extends Component
     {
         $this->refreshUnreadCount();
         $this->refreshLatestNotifications();
+    }
+
+    #[Computed]
+    public function searchResults(): array
+    {
+        return app(GlobalSearchService::class)->search($this->search);
     }
 
     public function refreshUnreadCount(): void
@@ -82,12 +92,82 @@ new class extends Component
                     <i data-lucide="menu" class="w-5 h-5 text-gray-600 dark:text-gray-400"></i>
                 </button>
 
-                <div class="relative hidden sm:block">
-                    <i data-lucide="search"
-                        class="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400"></i>
-                    <input type="text" placeholder="Search patients, appointments..."
-                        class="pl-10 pr-4 py-2 w-80 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent" />
-                </div>
+                @if (auth()->check() && auth()->user()->hasAnyRole(['admin', 'receptionist', 'doctor']))
+                    <div class="relative hidden sm:block" x-data="{ open: false, activeIndex: -1 }"
+                        x-on:keydown.window="if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); $refs.search.focus(); open = true; }"
+                        x-on:keydown.escape.window="open = false; activeIndex = -1"
+                        x-on:keydown.arrow-down.prevent="const items = $refs.results?.querySelectorAll('[data-search-result]') ?? []; activeIndex = Math.min(activeIndex + 1, items.length - 1); items[activeIndex]?.focus()"
+                        x-on:keydown.arrow-up.prevent="const items = $refs.results?.querySelectorAll('[data-search-result]') ?? []; activeIndex = activeIndex <= 0 ? items.length - 1 : activeIndex - 1; items[activeIndex]?.focus()"
+                        x-on:keydown.enter.prevent="const items = $refs.results?.querySelectorAll('[data-search-result]') ?? []; const item = items[activeIndex] ?? items[0]; item?.click()"
+                        x-on:click.outside="open = false; activeIndex = -1">
+                        <label for="dashboard-global-search" class="sr-only">{{ __('Search patients, appointments, doctors, services') }}</label>
+                        <i data-lucide="search"
+                            class="absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-gray-400"></i>
+                        <input id="dashboard-global-search" x-ref="search" type="search"
+                            wire:model.live.debounce.300ms="search"
+                            x-on:focus="open = true"
+                            x-on:input="open = true; activeIndex = -1"
+                            placeholder="{{ __('Search patients, appointments...') }}"
+                            aria-label="{{ __('Search patients, appointments, doctors, services') }}"
+                            aria-controls="dashboard-search-results" role="combobox" aria-autocomplete="list"
+                            x-bind:aria-expanded="open"
+                            class="w-80 rounded-lg border border-gray-200 bg-gray-50 py-2 pl-10 pr-4 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-gray-700 dark:bg-gray-800" />
+
+                        <div x-cloak x-show="open && $wire.search.trim().length >= 2"
+                            class="absolute left-0 z-50 mt-2 w-[min(34rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800"
+                            wire:loading.attr="data-loading" wire:target="search">
+                            <div wire:loading wire:target="search"
+                                class="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                                {{ __('Searching...') }}
+                            </div>
+                            <div wire:loading.remove wire:target="search" id="dashboard-search-results" x-ref="results"
+                                role="listbox">
+                                @php($searchResults = $this->searchResults)
+                                @php($searchResultIndex = 0)
+                                @php($searchHeadings = [
+                                    'patients' => __('Patients'),
+                                    'appointments' => __('Appointments'),
+                                    'doctors' => __('Doctors'),
+                                    'services' => __('Services'),
+                                ])
+                                @foreach ($searchHeadings as $group => $heading)
+                                    @if (count($searchResults[$group] ?? []) > 0)
+                                        <section aria-label="{{ $heading }}">
+                                            <h2 class="border-b border-gray-100 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                                                {{ $heading }}
+                                            </h2>
+                                            @foreach ($searchResults[$group] as $result)
+                                                <a href="{{ $result['url'] }}" wire:navigate
+                                                    x-on:click="open = false"
+                                                    data-search-result="{{ $searchResultIndex }}"
+                                                    x-bind:class="{ 'bg-primary-50 dark:bg-primary-900/30': activeIndex === {{ $searchResultIndex }} }"
+                                                    role="option" tabindex="-1"
+                                                    class="flex items-start gap-3 px-4 py-3 text-left transition hover:bg-primary-50 dark:hover:bg-primary-900/30">
+                                                    <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-100 text-primary-700 dark:bg-primary-900/50 dark:text-primary-300">
+                                                        <i data-lucide="{{ $result['icon'] }}" class="h-4 w-4"></i>
+                                                    </span>
+                                                    <span class="min-w-0 flex-1">
+                                                        <span class="block truncate text-sm font-medium text-gray-900 dark:text-white">{{ $result['title'] }}</span>
+                                                        @if ($result['subtitle'] !== '')
+                                                            <span class="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">{{ $result['subtitle'] }}</span>
+                                                        @endif
+                                                    </span>
+                                                </a>
+                                                @php($searchResultIndex++)
+                                            @endforeach
+                                        </section>
+                                    @endif
+                                @endforeach
+
+                                @if (collect($searchResults)->flatten(1)->isEmpty())
+                                    <p class="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+                                        {{ __('No result for :term', ['term' => $search]) }}
+                                    </p>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+                @endif
             </div>
 
             <div class="flex items-center space-x-4">

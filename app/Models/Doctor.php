@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Laravel\Scout\Searchable;
 use Spatie\Image\Enums\Fit;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
@@ -19,7 +20,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 class Doctor extends Model implements HasMedia
 {
-    use HasFactory, InteractsWithMedia, SoftDeletes;
+    use HasFactory, InteractsWithMedia, Searchable, SoftDeletes;
 
     protected $fillable = [
         'user_id',
@@ -43,6 +44,24 @@ class Doctor extends Model implements HasMedia
         return [
             'languages' => 'array',
             'is_active' => 'boolean',
+        ];
+    }
+
+    protected static function booted(): void
+    {
+        static::updated(function (Doctor $doctor): void {
+            if ($doctor->wasChanged('name')) {
+                $doctor->appointments()->get()->each->refreshSearchableFields();
+            }
+        });
+    }
+
+    public function toSearchableArray(): array
+    {
+        return [
+            'name' => $this->name,
+            'specialty' => $this->specialty,
+            'languages' => $this->languages,
         ];
     }
 

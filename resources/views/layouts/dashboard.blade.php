@@ -10,6 +10,8 @@
 
     <style>:root { --brand-primary: {{ $c['theme']['primary'] }}; --brand-accent: {{ $c['theme']['accent'] }}; }</style>
 
+    <link rel="icon" type="image/svg+xml" href="{{ asset('images/favicon.svg') }}">
+
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
 
 

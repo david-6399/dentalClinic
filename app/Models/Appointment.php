@@ -8,10 +8,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
+use Laravel\Scout\Searchable;
 
 class Appointment extends Model
 {
-    use SoftDeletes;
+    use Searchable, SoftDeletes;
 
     protected $fillable = [
         'patient_id',
@@ -24,6 +25,7 @@ class Appointment extends Model
         'notes',
         'status',
         'cancellation_reason',
+        
     ];
 
     protected function casts(): array
@@ -33,6 +35,65 @@ class Appointment extends Model
             'ends_at' => 'datetime',
             'reminded_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (Appointment $appointment): void {
+            $appointment->forceFill($appointment->searchableFields());
+        });
+    }
+
+    public function toSearchableArray(): array
+    {
+        return [
+            'search_patient_name' => $this->search_patient_name,
+            'search_patient_phone' => $this->search_patient_phone,
+            'search_patient_phone_spaced' => $this->search_patient_phone_spaced,
+            'search_doctor_name' => $this->search_doctor_name,
+            'search_service_name' => $this->search_service_name,
+            'status' => $this->status,
+            'search_date' => $this->search_date,
+        ];
+    }
+
+    public function refreshSearchableFields(): void
+    {
+        $this->forceFill($this->searchableFields());
+        $this->save();
+    }
+
+    private function searchableFields(): array
+    {
+        $patient = $this->relatedForSearch('patient', Patient::class, $this->patient_id);
+        $doctor = $this->relatedForSearch('doctor', Doctor::class, $this->doctor_id);
+        $service = $this->relatedForSearch('service', Service::class, $this->service_id);
+
+        return [
+            'search_patient_name' => $patient
+                ? trim($patient->first_name.' '.$patient->last_name)
+                : null,
+            'search_patient_phone' => $patient?->phone,
+            'search_patient_phone_spaced' => $patient?->search_phone_spaced,
+            'search_doctor_name' => $doctor?->name,
+            'search_service_name' => $service?->name,
+            'search_date' => $this->starts_at
+                ? $this->starts_at->copy()->timezone(config('app.timezone'))->locale('fr')->translatedFormat('d M H:i')
+                : null,
+        ];
+    }
+
+    private function relatedForSearch(string $relation, string $modelClass, mixed $id): ?Model
+    {
+        if ($this->relationLoaded($relation)) {
+            $related = $this->getRelation($relation);
+
+            if ($related?->getKey() == $id || ($related === null && $id === null)) {
+                return $related;
+            }
+        }
+
+        return $id === null ? null : $modelClass::withTrashed()->find($id);
     }
 
     public function patient(): BelongsTo

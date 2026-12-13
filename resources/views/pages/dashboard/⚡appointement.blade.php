@@ -27,6 +27,7 @@ new class extends Component
 {
     use WithPagination;
 
+    #[Url(except: '')]
     public string $search = '';
 
     public string $statusFilter = '';
